@@ -4,9 +4,11 @@
 //   hold       -> record while held; release -> stop, transcribe, clean up, paste (+ Enter)
 //   tap during cleanup -> skip cleanup, paste the raw transcript now
 //   Esc while active   -> cancel
-// Transcription and cleanup go through T3 Code's local server (same model, same Haiku cleanup).
+// Transcription: Apple's on-device SpeechAnalyzer (default) or T3 Code's local server (Parakeet), menu toggle.
+// Cleanup: a pre-warmed `claude -p` Haiku on the Claude subscription, T3 as fallback.
 
 import AVFoundation
+import Speech
 import AppKit
 import ApplicationServices
 import Security
@@ -163,6 +165,59 @@ final class T3Backend {
                                contentType: "application/json", timeout: 60)
         let t = (j["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return t.isEmpty ? transcript : t
+    }
+}
+
+// MARK: - Apple on-device transcription (SpeechAnalyzer, macOS 26+)
+
+enum AppleSpeech {
+    static func transcriber() async -> SpeechTranscriber {
+        let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale.current) ?? Locale(identifier: "en-US")
+        return SpeechTranscriber(locale: locale, preset: .transcription)
+    }
+
+    /// Download the speech model once if macOS doesn't have it yet.
+    static func ensureModel(_ t: SpeechTranscriber) async throws {
+        if let req = try await AssetInventory.assetInstallationRequest(supporting: [t]) {
+            log("downloading Apple speech model…")
+            try await req.downloadAndInstall()
+            log("Apple speech model installed")
+        }
+    }
+
+    static func prewarm() { Task { try? await ensureModel(await transcriber()) } }
+
+    static func transcribe(_ samples: [Float]) async throws -> String {
+        let t = await transcriber()
+        try await ensureModel(t)
+        guard let fmt = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [t]) else {
+            throw T3Error(description: "Apple speech: no audio format")
+        }
+        // Our recording is 16 kHz mono Float32; convert to whatever the model wants.
+        let src = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
+        let inBuf = AVAudioPCMBuffer(pcmFormat: src, frameCapacity: AVAudioFrameCount(samples.count))!
+        inBuf.frameLength = inBuf.frameCapacity
+        samples.withUnsafeBufferPointer { inBuf.floatChannelData![0].update(from: $0.baseAddress!, count: samples.count) }
+        var buf = inBuf
+        if fmt != src {
+            guard let conv = AVAudioConverter(from: src, to: fmt),
+                  let out = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: AVAudioFrameCount(Double(samples.count) * fmt.sampleRate / 16000) + 64)
+            else { throw T3Error(description: "Apple speech: cannot convert audio") }
+            var fed = false; var err: NSError?
+            conv.convert(to: out, error: &err) { _, status in
+                if fed { status.pointee = .endOfStream; return nil }
+                fed = true; status.pointee = .haveData; return inBuf
+            }
+            if let err { throw err }
+            buf = out
+        }
+        let analyzer = SpeechAnalyzer(modules: [t], options: .init(priority: .userInitiated, modelRetention: .processLifetime))
+        let collect = Task { try await t.results.reduce(into: "") { $0 += String($1.text.characters) } }
+        let (stream, cont) = AsyncStream<AnalyzerInput>.makeStream()
+        cont.yield(AnalyzerInput(buffer: buf)); cont.finish()
+        try await analyzer.start(inputSequence: stream)
+        try await analyzer.finalizeAndFinishThroughEndOfInput()
+        return try await collect.value.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 
@@ -870,6 +925,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         get { UserDefaults.standard.object(forKey: "autoSend") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "autoSend") }
     }
+    var useT3Transcription: Bool {
+        get { UserDefaults.standard.bool(forKey: "useT3Transcription") }
+        set { UserDefaults.standard.set(newValue, forKey: "useT3Transcription") }
+    }
     var cleanupOn: Bool {
         get { UserDefaults.standard.object(forKey: "cleanup") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "cleanup") }
@@ -886,6 +945,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         if !AXIsProcessTrustedWithOptions(opts) { log("accessibility not yet granted") }
         claude.prewarm()
+        AppleSpeech.prewarm()
         dictWatch = WordDictionary.shared.$entries.dropFirst().debounce(for: .seconds(1.5), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.claude.refresh() }
         snipWatch = Snippets.shared.$items.dropFirst().debounce(for: .seconds(1.5), scheduler: RunLoop.main)
@@ -932,6 +992,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         let a = item("Auto-send in T3 (press Enter after pasting)", #selector(toggleAutoSend)); a.state = autoSend ? .on : .off
         menu.addItem(a)
+        let tr = item("Transcribe with T3 (Parakeet) instead of Apple", #selector(toggleT3Transcription)); tr.state = useT3Transcription ? .on : .off
+        menu.addItem(tr)
         let c = item("Clean up with Haiku", #selector(toggleCleanup)); c.state = cleanupOn ? .on : .off
         menu.addItem(c)
         menu.addItem(item("Dictionary & Snippets… (\(WordDictionary.shared.entries.count) words, \(Snippets.shared.items.count) snippets)", #selector(openDictionary)))
@@ -973,6 +1035,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func toggleAutoSend() { autoSend.toggle() }
+    @objc func toggleT3Transcription() { useT3Transcription.toggle() }
     @objc func toggleCleanup() { cleanupOn.toggle() }
     @objc func copyItem(_ s: NSMenuItem) { if s.tag < history.items.count { Output.copy(history.items[s.tag].text) } }
     @objc func copyRaw(_ s: NSMenuItem) { if s.tag < history.items.count { Output.copy(history.items[s.tag].raw) } }
@@ -1103,7 +1166,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         phase = .transcribing
         job = Task { @MainActor in
             do {
-                let raw = try await backend.transcribe(samples)
+                let t0 = Date()
+                let raw = useT3Transcription ? try await backend.transcribe(samples) : try await AppleSpeech.transcribe(samples)
+                log(String(format: "transcribe (%@) %.2fs for %.1fs audio", useT3Transcription ? "t3" : "apple", Date().timeIntervalSince(t0), Double(samples.count) / 16000))
                 guard gen == generation else { return }
                 guard !raw.isEmpty else { phase = .idle; return }
                 var text = raw
