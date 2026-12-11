@@ -1,5 +1,5 @@
 // Dictate: system-wide dictation for macOS.
-// Hotkey (F18, sent by Karabiner from fn / fn+Space / mouse button 4):
+// Hotkey (fn alone / fn+Space / mouse button 4, read directly by the event tap; no Karabiner):
 //   tap        -> start recording; tap again -> stop, transcribe, clean up, paste (+ Enter)
 //   hold       -> record while held; release -> stop, transcribe, clean up, paste (+ Enter)
 //   tap during cleanup -> skip cleanup, paste the raw transcript now
@@ -17,7 +17,10 @@ import Combine
 
 // MARK: - Config
 
-let kF18: Int64 = 79
+let kFn: Int64 = 63          // kVK_Function, arrives as flagsChanged
+let kSpace: Int64 = 49
+let kMouse4: Int64 = 3       // otherMouse buttonNumber (0-based)
+let fnHoldDelay: TimeInterval = 0.25 // fn held this long with no other key = push-to-talk starts
 let autoSendApps: Set<String> = ["com.t3tools.t3code"] // auto-send (Enter) only in these apps
 let kEscape: Int64 = 53
 let holdThreshold: TimeInterval = 0.30
@@ -68,7 +71,7 @@ struct T3Error: Error, CustomStringConvertible {
 }
 
 final class T3Backend {
-    private var token: String? = Keychain.read()
+    private lazy var token: String? = Keychain.read() // lazy: a Keychain prompt must never block launch
 
     private func origin() -> String {
         let url = t3Home.appendingPathComponent("server-runtime.json")
@@ -871,13 +874,30 @@ final class PillView: NSView {
 }
 
 final class Pill {
-    private let panel: NSPanel
+    private var panel: NSPanel
     private let view = PillView()
     private var timer: Timer?
 
     init() {
-        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 230, height: 34),
-                        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel = Pill.makePanel(view)
+        // A display change can leave the panel stuck off the active Space; rebuild it.
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            let wasVisible = self.panel.isVisible
+            self.rebuild()
+            if wasVisible { self.place(); self.panel.orderFrontRegardless() }
+        }
+    }
+
+    private func rebuild() {
+        panel.orderOut(nil)
+        panel = Pill.makePanel(view)
+    }
+
+    private static func makePanel(_ view: NSView) -> NSPanel {
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 230, height: 34),
+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
@@ -885,6 +905,7 @@ final class Pill {
         panel.ignoresMouseEvents = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.contentView = view
+        return panel
     }
 
     private func place() {
@@ -903,7 +924,14 @@ final class Pill {
         case .cleaning: view.text = "Cleaning · tap to skip"
         case .idle: break
         }
-        if !panel.isVisible { place(); panel.alphaValue = 1; panel.orderFrontRegardless() }
+        if !panel.isVisible {
+            place(); panel.alphaValue = 1; panel.orderFrontRegardless()
+            if !panel.isOnActiveSpace { // belt and braces: stuck off-Space for any reason -> fresh panel
+                rebuild(); place(); panel.orderFrontRegardless()
+                log("pill rebuilt: was off the active Space")
+            }
+            log("pill show \(phase) frame=\(panel.frame) visible=\(panel.isVisible) onActiveSpace=\(panel.isOnActiveSpace) occl=\(panel.occlusionState.contains(.visible))")
+        }
         if timer == nil {
             timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
                 guard let self else { return }
@@ -946,6 +974,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var phase: Phase = .idle { didSet { updateIcon(); let p = phase; DispatchQueue.main.async { self.pill.show(p) } } }
     var pressStart: Date?
     var pressStartedRecording = false
+    var fnDown = false, fnUsed = false, fnFired = false, spaceFired = false
+    var fnHold: DispatchWorkItem?
     var job: Task<Void, Never>?
     var cleanupTask: Task<String, Error>?
     var skipCleanup = false
@@ -1106,6 +1136,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func installTap() {
         guard tap == nil else { return }
         let mask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)
+            | (1 << CGEventType.flagsChanged.rawValue)
+            | (1 << CGEventType.otherMouseDown.rawValue) | (1 << CGEventType.otherMouseUp.rawValue)
         let me = Unmanaged.passUnretained(self).toOpaque()
         guard let t = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
                                         eventsOfInterest: CGEventMask(mask),
@@ -1129,15 +1161,50 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Returns true to swallow the event.
     func handle(_ type: CGEventType, _ e: CGEvent) -> Bool {
+        switch type {
+        case .otherMouseDown, .otherMouseUp:
+            guard e.getIntegerValueField(.mouseEventButtonNumber) == kMouse4 else { return false }
+            if type == .otherMouseDown { keyDown() } else { keyUp() }
+            return true
+        case .flagsChanged:
+            guard e.getIntegerValueField(.keyboardEventKeycode) == kFn else { return false }
+            if e.flags.contains(.maskSecondaryFn) { fnPressed() } else { fnReleased() }
+            return false // never swallow modifier changes, or the fn state gets stuck
+        default: break
+        }
         let code = e.getIntegerValueField(.keyboardEventKeycode)
         if code == kEscape, type == .keyDown, phase != .idle {
             cancel(); return true
         }
-        guard code == kF18 else { return false }
-        if e.getIntegerValueField(.keyboardEventAutorepeat) != 0 { return true }
-        if type == .keyDown { keyDown() } else { keyUp() }
-        return true
+        // fn+Space = hotkey; any other key while fn is down means fn was a modifier, not the hotkey.
+        if code == kSpace, fnDown || spaceFired {
+            if e.getIntegerValueField(.keyboardEventAutorepeat) != 0 { return true }
+            if type == .keyDown, !spaceFired { cancelFnHold(); spaceFired = true; keyDown() }
+            else if type == .keyUp, spaceFired { spaceFired = false; keyUp() }
+            return true
+        }
+        if fnDown, type == .keyDown { cancelFnHold() }
+        return false
     }
+
+    // fn alone: tap toggles, hold past fnHoldDelay = push-to-talk (same as the old Karabiner rule).
+    func fnPressed() {
+        fnDown = true; fnUsed = false; fnFired = false
+        let w = DispatchWorkItem { [weak self] in
+            guard let self, self.fnDown, !self.fnUsed else { return }
+            self.fnFired = true; self.keyDown()
+        }
+        fnHold = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + fnHoldDelay, execute: w)
+    }
+
+    func fnReleased() {
+        guard fnDown else { return }
+        fnDown = false; fnHold?.cancel()
+        if fnFired { keyUp() } else if !fnUsed { keyDown(); keyUp() }
+    }
+
+    func cancelFnHold() { fnUsed = true; fnHold?.cancel() }
 
     func keyDown() {
         pressStart = Date()
