@@ -1,0 +1,63 @@
+import AVFoundation
+
+// MARK: - Recorder (16 kHz mono Float32)
+
+final class Recorder {
+    private let engine = AVAudioEngine()
+    private var converter: AVAudioConverter?
+    private let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
+    private let lock = NSLock()
+    private var samples: [Float] = []
+    private(set) var running = false
+    var onLevel: ((Float) -> Void)?
+
+    func start() throws {
+        lock.lock(); samples.removeAll(keepingCapacity: true); lock.unlock()
+        let input = engine.inputNode
+        let fmt = input.outputFormat(forBus: 0)
+        guard fmt.sampleRate > 0 else { throw T3Error(description: "No microphone input") }
+        converter = AVAudioConverter(from: fmt, to: target)
+        input.removeTap(onBus: 0)
+        input.installTap(onBus: 0, bufferSize: 4096, format: fmt) { [weak self] buf, _ in
+            self?.append(buf)
+        }
+        engine.prepare()
+        try engine.start()
+        running = true
+    }
+
+    private func append(_ buf: AVAudioPCMBuffer) {
+        guard let conv = converter else { return }
+        let ratio = target.sampleRate / buf.format.sampleRate
+        let cap = AVAudioFrameCount(Double(buf.frameLength) * ratio) + 32
+        guard let out = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: cap) else { return }
+        var fed = false
+        var err: NSError?
+        conv.convert(to: out, error: &err) { _, status in
+            if fed { status.pointee = .noDataNow; return nil }
+            fed = true; status.pointee = .haveData; return buf
+        }
+        guard err == nil, let ch = out.floatChannelData else { return }
+        let n = Int(out.frameLength)
+        let chunk = UnsafeBufferPointer(start: ch[0], count: n)
+        lock.lock(); samples.append(contentsOf: chunk); lock.unlock()
+        if n > 0, let cb = onLevel {
+            var sum: Float = 0
+            for v in chunk { sum += v * v }
+            let rms = (sum / Float(n)).squareRoot()
+            let level = min(1, max(0, (20 * log10(max(rms, 1e-5)) + 50) / 40)) // -50 dB..-10 dB -> 0..1
+            DispatchQueue.main.async { cb(level) }
+        }
+    }
+
+    func stop() -> [Float] {
+        if running {
+            engine.inputNode.removeTap(onBus: 0)
+            engine.stop()
+            running = false
+        }
+        lock.lock(); defer { lock.unlock() }
+        let s = samples; samples.removeAll()
+        return s
+    }
+}

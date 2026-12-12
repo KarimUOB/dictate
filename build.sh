@@ -1,11 +1,12 @@
 #!/bin/zsh
 # Build Dictate.app and install it to ~/Applications.
+# NO_INSTALL=1 ./build.sh builds, bundles and signs build/Dictate.app only: no kill, no install.
 set -e
 cd "$(dirname "$0")"
 APP=build/Dictate.app
 rm -rf build && mkdir -p $APP/Contents/MacOS $APP/Contents/Resources
-swiftc -O -swift-version 5 -target arm64-apple-macos26 Sources/main.swift -o $APP/Contents/MacOS/Dictate \
-  -framework AppKit -framework AVFoundation -framework ApplicationServices -framework Security -framework SwiftUI -framework Combine -framework Speech
+swift build -c release --arch arm64 --product Dictate
+cp .build/arm64-apple-macosx/release/Dictate $APP/Contents/MacOS/Dictate
 cat > $APP/Contents/Info.plist <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -23,6 +24,7 @@ cat > $APP/Contents/Info.plist <<PLIST
 </dict></plist>
 PLIST
 codesign --force --sign "Dictate Local Signing" $APP
+if [[ -n "$NO_INSTALL" ]]; then echo "built $APP (not installed)"; exit 0; fi
 pkill -x Dictate || true
 rm -rf ~/Applications/Dictate.app && cp -R $APP ~/Applications/
 echo "installed ~/Applications/Dictate.app"

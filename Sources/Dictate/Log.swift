@@ -1,0 +1,11 @@
+import Foundation
+
+func log(_ s: String) {
+    let line = "\(ISO8601DateFormatter().string(from: Date())) \(s)\n"
+    let url = appSupport.appendingPathComponent("dictate.log")
+    if let h = try? FileHandle(forWritingTo: url) {
+        h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); try? h.close()
+    } else {
+        try? line.data(using: .utf8)!.write(to: url)
+    }
+}
