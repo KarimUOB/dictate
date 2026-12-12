@@ -5,6 +5,7 @@
 //   tap during cleanup -> skip cleanup, paste the raw transcript now
 //   Esc while active   -> cancel
 // Transcription: Parakeet (FluidAudio) by default, Apple's on-device SpeechAnalyzer when Parakeet isn't ready.
+//   Arabic (optional, "Add Arabic…" in the menu): Apple's DictationTranscriber, never an English engine.
 // Cleanup: a pre-warmed `claude -p` Haiku on the Claude subscription; if it fails, the raw transcript is pasted.
 // Auto-send (Enter after pasting): decided at recording start from the app rules and web addresses in settings.json.
 
@@ -25,6 +26,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let history = History()
     let apple = AppleSpeech()
     lazy var parakeet = ParakeetEngine(model: Store.shared.settings.parakeetModel) // lazy: Store loads at launch
+    let arabicEngine = ArabicEngine()
     var statusItem: NSStatusItem!
     var tap: CFMachPort?
     var dictWindow: NSWindow?
@@ -46,6 +48,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var skipCleanup = false
     var generation = 0
     var currentTarget: Target? // the dictation's target, from `captureTarget()` at recording start
+    var currentArabic = false // the dictation is in Arabic, decided at recording start
 
     func applicationDidFinishLaunching(_ n: Notification) {
         try? FileManager.default.createDirectory(at: appSupport, withIntermediateDirectories: true)
@@ -83,11 +86,24 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Flow
 
-    func startRecording() {
+    /// The menu's Arabic toggle: dictations started by `.dictate` are in Arabic while it is on.
+    var arabicToggleOn: Bool { let s = Store.shared.settings; return s.arabicEnabled && s.arabicActive }
+
+    /// `arabic`: the dictation is in Arabic (`arabicToggleOn` for `.dictate`; `.dictateArabic` always).
+    /// Arabic that isn't ready beeps at once instead of recording, and its setup starts in the background.
+    func startRecording(arabic: Bool) {
+        if arabic && !arabicEngine.isReady {
+            log("arabic not ready")
+            // One attempt; the launch retries may have ended. Never downloads unless Arabic was added.
+            if Store.shared.settings.arabicEnabled && !arabicEngine.isPreparing { prepareArabic(retry: false) }
+            NSSound.beep()
+            return
+        }
         do {
             try recorder.start()
             skipCleanup = false
             generation += 1
+            currentArabic = arabic
             let target = captureTarget()
             currentTarget = target
             checkTab(of: target, generation: generation)
@@ -112,8 +128,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let gen = generation
         NSSound(named: "Pop")?.play()
         guard samples.count > 16000 / 4 else { phase = .idle; return } // under 0.25s: ignore
-        if Store.shared.settings.keepRecordingsForAB { saveRecordingForAB(samples) }
-        let (engine, transcriber) = pickEngine()
+        if Store.shared.settings.keepRecordingsForAB { saveRecordingForAB(samples, arabic: currentArabic) }
+        let (engine, transcriber) = pickEngine(arabic: currentArabic)
         if boostRetry { refreshBoosting() }
         phase = .transcribing
         job = Task { @MainActor in
@@ -122,12 +138,12 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let raw: String
                 do {
                     raw = try await transcribe(samples, engine, transcriber)
-                } catch where engine == .parakeet && gen == generation && apple.isReady {
+                } catch where engine == .base(.parakeet) && gen == generation && apple.isReady {
                     // Parakeet was ready but failed on this recording: try it once with Apple.
                     log("transcribe failed (parakeet): \(errorKind(error))")
                     log("fallback apple")
-                    used = .apple
-                    raw = try await transcribe(samples, .apple, apple)
+                    used = .base(.apple)
+                    raw = try await transcribe(samples, used, apple)
                 }
                 guard gen == generation else { return }
                 guard !raw.isEmpty else { phase = .idle; return }
@@ -154,7 +170,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 phase = .idle
                 Output.paste(text, thenEnter: pressEnterAfterPaste())
             } catch {
-                log("transcribe failed (\(used.rawValue)): \(errorKind(error))")
+                log("transcribe failed (\(used.name)): \(errorKind(error))")
                 guard gen == generation else { return }
                 phase = .idle
                 NSSound.beep()
@@ -164,21 +180,27 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Engines
 
-    /// Sets up Apple's transcriber (the fallback) and, when it is the chosen engine, Parakeet.
+    /// Sets up Apple's transcriber (the fallback), Parakeet when it is the chosen engine, and Arabic once added.
     func prepareEngines() {
         prepareWithRetry("apple") { [apple] in try await apple.prepare() }
         if Store.shared.settings.engine == .parakeet {
             prepareWithRetry("parakeet (\(parakeet.model))", { [parakeet] in try await parakeet.prepare { _ in } },
                              then: { self.refreshBoosting() })
         }
+        if Store.shared.settings.arabicEnabled { prepareArabic() }
     }
 
-    /// Runs `prepare`; on failure logs the error kind and tries again after 60 s, then after 5 minutes.
-    /// `then` runs on the main thread once it succeeds.
-    private func prepareWithRetry(_ name: String, _ prepare: @escaping () async throws -> Void,
+    /// Sets up Arabic in the background; the first time, this downloads Apple's Arabic model.
+    func prepareArabic(retry: Bool = true) {
+        prepareWithRetry("arabic", retry: retry) { [arabicEngine] in try await arabicEngine.prepare { _ in } }
+    }
+
+    /// Runs `prepare`; on failure logs the error kind and, with `retry`, tries again after 60 s, then after
+    /// 5 minutes. `then` runs on the main thread once it succeeds.
+    private func prepareWithRetry(_ name: String, retry: Bool = true, _ prepare: @escaping () async throws -> Void,
                                   then ready: @escaping () -> Void = {}) {
         Task { @MainActor in
-            for delay in [0, 60, 300] {
+            for delay in retry ? [0, 60, 300] : [0] {
                 try? await Task.sleep(for: .seconds(delay))
                 let t0 = Date()
                 do {
@@ -193,24 +215,33 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// The engine for this dictation: the chosen one if ready, else the other (logged), else Apple,
-    /// which finishes its setup if its model is installed (the launch retries stop after 5 minutes).
-    func pickEngine() -> (Engine, Transcriber) {
+    /// The engine for this dictation. Arabic: the Arabic engine, even when it isn't ready (it then throws,
+    /// which beeps): Arabic speech never goes to an English engine. Otherwise the chosen engine if ready,
+    /// else the other (logged), else Apple, which finishes its setup if its model is installed (the launch
+    /// retries stop after 5 minutes).
+    func pickEngine(arabic: Bool) -> (EngineChoice, Transcriber) {
         let preferred = Store.shared.settings.engine
-        guard let engine = EngineSelector.choose(preferred: preferred, parakeetReady: parakeet.isReady, appleReady: apple.isReady)
-        else {
+        let base = EngineSelector.choose(preferred: preferred, parakeetReady: parakeet.isReady, appleReady: apple.isReady)
+        switch EngineSelector.chooseForLanguage(arabic: arabic, arabicReady: arabicEngine.isReady, base: base) {
+        case .arabic:
+            return (.arabic, arabicEngine)
+        case .base(let engine):
+            if engine != preferred { log("fallback \(engine.rawValue)") }
+            return (.base(engine), engine == .parakeet ? parakeet : apple)
+        case .none where arabic:
+            log("arabic not ready")
+            return (.arabic, arabicEngine)
+        case .none:
             log("no engine ready; trying apple")
-            return (.apple, apple)
+            return (.base(.apple), apple)
         }
-        if engine != preferred { log("fallback \(engine.rawValue)") }
-        return (engine, engine == .parakeet ? parakeet : apple)
     }
 
     /// One engine's transcription, timed in the log.
-    private func transcribe(_ samples: [Float], _ engine: Engine, _ transcriber: Transcriber) async throws -> String {
+    private func transcribe(_ samples: [Float], _ engine: EngineChoice, _ transcriber: Transcriber) async throws -> String {
         let t0 = Date()
         let text = try await transcriber.transcribe(samples)
-        log(String(format: "transcribe (%@) %.2fs for %.1fs audio", engine.rawValue, Date().timeIntervalSince(t0), Double(samples.count) / 16000))
+        log(String(format: "transcribe (%@) %.2fs for %.1fs audio", engine.name, Date().timeIntervalSince(t0), Double(samples.count) / 16000))
         return text
     }
 
@@ -232,6 +263,17 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 log("boosting failed: \(errorKind(error))")
                 boostRetry = true
             }
+        }
+    }
+}
+
+private extension EngineChoice {
+    /// For the log: parakeet, apple or arabic.
+    var name: String {
+        switch self {
+        case .base(let engine): return engine.rawValue
+        case .arabic: return "arabic"
+        case .none: return "none"
         }
     }
 }

@@ -34,6 +34,7 @@ import Testing
         s.parakeetModel = "v3"
         s.boostVocabulary = false
         s.arabicEnabled = true
+        s.arabicActive = true
         s.cleanupEnabled = true
         s.provider = .codex
         s.claudeModel = "claude-x"

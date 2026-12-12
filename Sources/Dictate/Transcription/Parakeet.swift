@@ -9,7 +9,7 @@ protocol Transcriber {
 }
 
 /// Why a transcriber can't run. The log gets the case name only.
-enum TranscriberError: Error { case notReady, unknownModel, noAudioFormat, cannotConvertAudio }
+enum TranscriberError: Error { case notReady, unknownModel, unsupportedLocale, noAudioFormat, cannotConvertAudio }
 
 // MARK: - Parakeet (FluidAudio, on the Neural Engine). Models are downloaded into appSupport/models/.
 

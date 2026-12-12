@@ -39,31 +39,7 @@ final class AppleSpeech: Transcriber {
             try await prepare()
         }
         guard let setup = lock.withLock({ self.setup }) else { throw TranscriberError.notReady }
-        // A fresh module per dictation: a module can join only one analyzer, and reusing one crashes Speech.
-        let t = Self.module(setup.locale)
-        let fmt = setup.format
-        // Our recording is 16 kHz mono Float32; convert to whatever the model wants.
-        let inBuf = AVAudioPCMBuffer.mono16k(samples)
-        var buf = inBuf
-        if fmt != inBuf.format {
-            guard let conv = AVAudioConverter(from: inBuf.format, to: fmt),
-                  let out = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: AVAudioFrameCount(Double(samples.count) * fmt.sampleRate / 16000) + 64)
-            else { throw TranscriberError.cannotConvertAudio }
-            var fed = false; var err: NSError?
-            conv.convert(to: out, error: &err) { _, status in
-                if fed { status.pointee = .endOfStream; return nil }
-                fed = true; status.pointee = .haveData; return inBuf
-            }
-            if let err { throw err }
-            buf = out
-        }
-        let analyzer = SpeechAnalyzer(modules: [t], options: .init(priority: .userInitiated, modelRetention: .processLifetime))
-        let collect = Task { try await t.results.reduce(into: "") { $0 += String($1.text.characters) } }
-        let (stream, cont) = AsyncStream<AnalyzerInput>.makeStream()
-        cont.yield(AnalyzerInput(buffer: buf)); cont.finish()
-        try await analyzer.start(inputSequence: stream)
-        try await analyzer.finalizeAndFinishThroughEndOfInput()
-        return try await collect.value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return try await analyze(samples, with: Self.module(setup.locale), format: setup.format) { $0.text }
     }
 
     /// One background prepare at a time; its failure is logged (error kind only).
@@ -94,4 +70,32 @@ final class AppleSpeech: Transcriber {
     private static func module(_ locale: Locale) -> SpeechTranscriber {
         SpeechTranscriber(locale: locale, preset: .transcription)
     }
+}
+
+/// One SpeechAnalyzer pass over a recording (16 kHz mono Float32), converted to `fmt`. `module` must be new:
+/// a module can join only one analyzer, and reusing one crashes Speech. `text` reads one result's text.
+func analyze<M: SpeechModule>(_ samples: [Float], with module: M, format fmt: AVAudioFormat,
+                              text: @escaping @Sendable (M.Result) -> AttributedString) async throws -> String {
+    // Our recording is 16 kHz mono Float32; convert to whatever the model wants.
+    let inBuf = AVAudioPCMBuffer.mono16k(samples)
+    var buf = inBuf
+    if fmt != inBuf.format {
+        guard let conv = AVAudioConverter(from: inBuf.format, to: fmt),
+              let out = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: AVAudioFrameCount(Double(samples.count) * fmt.sampleRate / 16000) + 64)
+        else { throw TranscriberError.cannotConvertAudio }
+        var fed = false; var err: NSError?
+        conv.convert(to: out, error: &err) { _, status in
+            if fed { status.pointee = .endOfStream; return nil }
+            fed = true; status.pointee = .haveData; return inBuf
+        }
+        if let err { throw err }
+        buf = out
+    }
+    let analyzer = SpeechAnalyzer(modules: [module], options: .init(priority: .userInitiated, modelRetention: .processLifetime))
+    let collect = Task { try await module.results.reduce(into: "") { $0 += String(text($1).characters) } }
+    let (stream, cont) = AsyncStream<AnalyzerInput>.makeStream()
+    cont.yield(AnalyzerInput(buffer: buf)); cont.finish()
+    try await analyzer.start(inputSequence: stream)
+    try await analyzer.finalizeAndFinishThroughEndOfInput()
+    return try await collect.value.trimmingCharacters(in: .whitespacesAndNewlines)
 }

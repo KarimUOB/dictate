@@ -39,7 +39,8 @@ public struct Settings: Codable, Equatable, Sendable {
     public var engine = Engine.parakeet
     public var parakeetModel = "tdt-v2"
     public var boostVocabulary = true // dictionary words boost Parakeet (extra CTC model, ~100 MB)
-    public var arabicEnabled = false
+    public var arabicEnabled = false // "Add Arabic…" was used: the Arabic model is installed or downloading
+    public var arabicActive = false // the Arabic toggle: `.dictate` uses Arabic (only while arabicEnabled)
     public var cleanupEnabled = false
     public var provider = Provider.claude
     public var claudeModel = "claude-haiku-5-5"
@@ -82,6 +83,7 @@ public extension Settings {
         read(.parakeetModel, &parakeetModel)
         read(.boostVocabulary, &boostVocabulary)
         read(.arabicEnabled, &arabicEnabled)
+        read(.arabicActive, &arabicActive)
         read(.cleanupEnabled, &cleanupEnabled)
         read(.provider, &provider)
         read(.claudeModel, &claudeModel)

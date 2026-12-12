@@ -22,4 +22,22 @@ import Testing
         #expect(EngineSelector.choose(preferred: .parakeet, parakeetReady: false, appleReady: false) == nil)
         #expect(EngineSelector.choose(preferred: .apple, parakeetReady: false, appleReady: false) == nil)
     }
+
+    @Test func arabicUsedWhenToggledAndReady() {
+        #expect(EngineSelector.chooseForLanguage(arabic: true, arabicReady: true, base: .parakeet) == .arabic)
+        #expect(EngineSelector.chooseForLanguage(arabic: true, arabicReady: true, base: nil) == .arabic)
+    }
+
+    @Test func arabicNotReadyFallsBackToNone() {
+        // Arabic speech never goes to an English engine, even a ready one.
+        #expect(EngineSelector.chooseForLanguage(arabic: true, arabicReady: false, base: .parakeet) == EngineChoice.none)
+        #expect(EngineSelector.chooseForLanguage(arabic: true, arabicReady: false, base: .apple) == EngineChoice.none)
+        #expect(EngineSelector.chooseForLanguage(arabic: true, arabicReady: false, base: nil) == EngineChoice.none)
+    }
+
+    @Test func baseWhenNotArabic() {
+        #expect(EngineSelector.chooseForLanguage(arabic: false, arabicReady: true, base: .parakeet) == .base(.parakeet))
+        #expect(EngineSelector.chooseForLanguage(arabic: false, arabicReady: false, base: .apple) == .base(.apple))
+        #expect(EngineSelector.chooseForLanguage(arabic: false, arabicReady: true, base: nil) == EngineChoice.none)
+    }
 }

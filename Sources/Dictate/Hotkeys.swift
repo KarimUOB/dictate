@@ -82,7 +82,7 @@ extension App {
         switch phase {
         case .idle:
             pressStartedRecording = true
-            startRecording()
+            startRecording(arabic: arabicToggleOn)
         case .recording:
             pressStartedRecording = false
             finishRecording()

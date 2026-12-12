@@ -75,11 +75,12 @@ extension AVAudioPCMBuffer {
 
 /// Saves a recording as a 16 kHz mono 16-bit WAV in recordings/, for the A/B harness (`Dictate --ab`).
 /// Opt-in through `keepRecordingsForAB`.
-func saveRecordingForAB(_ samples: [Float]) {
+/// Arabic dictations go to recordings/arabic/, which `--ab` (top-level files only, English models) skips.
+func saveRecordingForAB(_ samples: [Float], arabic: Bool) {
     let date = Date()
     DispatchQueue.global(qos: .utility).async {
         do {
-            let dir = appSupport.appendingPathComponent("recordings", isDirectory: true)
+            let dir = appSupport.appendingPathComponent(arabic ? "recordings/arabic" : "recordings", isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let f = DateFormatter()
             f.locale = Locale(identifier: "en_US_POSIX")

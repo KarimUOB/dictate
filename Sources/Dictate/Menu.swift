@@ -31,6 +31,14 @@ extension App {
         }
         menu.addItem(withTitle: state, action: nil, keyEquivalent: "")
         if tap == nil { menu.addItem(item("Retry hotkey", #selector(retryTap))) }
+        // Temporary home for Arabic until the Settings window (Task 13).
+        if !Store.shared.settings.arabicEnabled {
+            menu.addItem(item("Add Arabic…", #selector(addArabic)))
+        } else {
+            let status = arabicEngine.isReady ? "" : arabicEngine.isPreparing ? " (downloading…)" : " (not ready)"
+            let a = item("Arabic" + status, #selector(toggleArabic)); a.state = Store.shared.settings.arabicActive ? .on : .off
+            menu.addItem(a)
+        }
         menu.addItem(.separator())
         let c = item("Clean up with Haiku", #selector(toggleCleanup)); c.state = Store.shared.settings.cleanupEnabled ? .on : .off
         menu.addItem(c)
@@ -73,6 +81,11 @@ extension App {
     }
 
     @objc func toggleCleanup() { Store.shared.settings.cleanupEnabled.toggle() }
+    @objc func toggleArabic() { Store.shared.settings.arabicActive.toggle() }
+    @objc func addArabic() {
+        Store.shared.settings.arabicEnabled = true
+        prepareArabic()
+    }
     @objc func copyItem(_ s: NSMenuItem) { if s.tag < history.items.count { Output.copy(history.items[s.tag].text) } }
     @objc func copyRaw(_ s: NSMenuItem) { if s.tag < history.items.count { Output.copy(history.items[s.tag].raw) } }
     @objc func clearHistory() { history.clear() }
