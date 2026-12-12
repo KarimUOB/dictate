@@ -29,7 +29,7 @@ extension App {
     /// clipboard, so the next paste can't overlap it.
     @MainActor func paste(_ text: String, into t: Target) async {
         guard let app = NSRunningApplication(processIdentifier: t.pid), !app.isTerminated else {
-            Output.copy(text)
+            Paster.copy(text)
             log("target gone")
             return
         }
@@ -38,8 +38,7 @@ extension App {
             for _ in 0..<10 where !app.isActive { try? await Task.sleep(for: .milliseconds(50)) }
             if !app.isActive { log("target not brought to front") }
         }
-        Output.paste(text, thenEnter: pressEnterAfterPaste(t))
-        try? await Task.sleep(for: .seconds(0.7)) // Output.paste restores the clipboard after 0.65 s
+        await Paster.paste(text, enter: pressEnterAfterPaste(t), typingFallback: Store.shared.settings.typingFallback)
     }
 
     /// Enter after pasting, only if the dictation's app is in front: the paste goes to whatever app is

@@ -12,6 +12,9 @@
 // Cleanup: the user's own `claude` (pre-warmed `claude -p`) or `codex` login; short clean dictations skip it, and
 //   if it fails or no CLI is found, the raw transcript is pasted.
 // Auto-send (Enter after pasting): decided at recording start from the app rules and web addresses in settings.json.
+// Paste: Cmd+V marked so clipboard managers skip it, then the clipboard is put back; typed instead when the
+//   focused text field ignores the paste. While recording, the output is muted; quiet speech is boosted
+//   before transcription (both settings).
 
 import AVFoundation
 import AppKit
@@ -74,6 +77,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         try? FileManager.default.createDirectory(at: appSupport, withIntermediateDirectories: true)
         _ = Store.shared // load settings.json, or migrate on first run
+        AudioMute.onLaunch() // unmute if Dictate died while recording
         // Drop the old transcription server's token from the Keychain (a no-op once it is gone).
         DispatchQueue.global(qos: .utility).async {
             SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "dictate-t3-token"] as CFDictionary)
@@ -113,6 +117,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         log("started")
     }
 
+    func applicationWillTerminate(_ n: Notification) { AudioMute.restore() }
+
     // MARK: Flow
 
     /// The menu's Arabic toggle: dictations started by `.dictate` are in Arabic while it is on.
@@ -136,9 +142,12 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             pasteQueue.enqueue(job.id)
             jobs.append(job)
             checkTab(of: job)
-            NSSound(named: "Tink")?.play()
+            let tink = NSSound(named: "Tink")
+            tink?.play()
+            if s.muteWhileRecording { AudioMute.muteIfNeeded(after: tink?.duration ?? 0) } // after the sound is heard
         } catch {
             log("record start failed: \(errorKind(error))")
+            AudioMute.restore()
             NSSound.beep()
         }
     }
@@ -150,7 +159,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Esc (and, from Task 14, the pill's X): cancels the newest dictation only. Earlier ones carry on.
     func cancelShown() {
         guard let job = jobs.last else { return }
-        if job.stage == .recording { _ = recorder.stop() }
+        if job.stage == .recording { _ = recorder.stop(); AudioMute.restore() }
         settle(job.id, nil)
         job.task?.cancel()
         cleaners.values.forEach { $0.cancel(jobID: job.id) } // a no-op unless it is cleaning
@@ -174,14 +183,17 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func finishRecording() {
         guard let i = jobs.indices.last, jobs[i].stage == .recording else { return }
         let samples = recorder.stop()
+        AudioMute.restore() // before the sound, so it is heard
         NSSound(named: "Pop")?.play()
         let job = jobs[i]
         guard samples.count > 16000 / 4 else { settle(job.id, nil); return } // under 0.25s: ignore
-        if Store.shared.settings.keepRecordingsForAB { saveRecordingForAB(samples, arabic: job.arabic) }
+        let s = Store.shared.settings
+        if s.keepRecordingsForAB { saveRecordingForAB(samples, arabic: job.arabic) } // as recorded, not boosted
+        let audio = s.boostQuietSpeech ? AudioMath.normalize(samples) : samples
         let (engine, transcriber) = pickEngine(arabic: job.arabic)
         if boostRetry { refreshBoosting() }
         jobs[i].stage = .transcribing
-        jobs[i].task = Task { @MainActor in await self.process(job.id, samples, engine, transcriber) }
+        jobs[i].task = Task { @MainActor in await self.process(job.id, audio, engine, transcriber) }
         DispatchQueue.main.asyncAfter(deadline: .now() + transcribeDeadline(audioSeconds: Double(samples.count) / 16000)) {
             guard let i = self.jobIndex(job.id), self.jobs[i].stage == .transcribing else { return }
             log("transcribe timeout")
@@ -262,6 +274,26 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 await previous?.value
                 await self.paste(text, into: job.target)
             }
+        }
+    }
+
+    // MARK: Actions
+
+    /// What a shortcut does. Task 12 binds shortcuts to these; the dictation and AI actions are wired in Tasks 11-12.
+    func perform(_ action: Action) {
+        switch action {
+        case .pasteLast: pasteLast()
+        case .dictate, .dictateArabic, .edit, .translate: break
+        }
+    }
+
+    /// The latest dictation, pasted again into the frontmost app (no Enter), after any paste in progress.
+    func pasteLast() {
+        guard let text = history.items.first?.text else { NSSound.beep(); return }
+        let previous = pasting
+        pasting = Task { @MainActor in
+            await previous?.value
+            await Paster.paste(text, enter: false, typingFallback: Store.shared.settings.typingFallback)
         }
     }
 

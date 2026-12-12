@@ -108,8 +108,8 @@ extension App {
         Store.shared.settings.arabicEnabled = true
         prepareArabic()
     }
-    @objc func copyItem(_ s: NSMenuItem) { if s.tag < history.items.count { Output.copy(history.items[s.tag].text) } }
-    @objc func copyRaw(_ s: NSMenuItem) { if s.tag < history.items.count { Output.copy(history.items[s.tag].raw) } }
+    @objc func copyItem(_ s: NSMenuItem) { if s.tag < history.items.count { Paster.copy(history.items[s.tag].text) } }
+    @objc func copyRaw(_ s: NSMenuItem) { if s.tag < history.items.count { Paster.copy(history.items[s.tag].raw) } }
     @objc func clearHistory() { history.clear() }
     @objc func quit() { NSApp.terminate(nil) }
     @objc func retryTap() { installTap() }
