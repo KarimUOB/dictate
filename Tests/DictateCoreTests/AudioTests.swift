@@ -24,7 +24,7 @@ import Testing
     }
 
     @Test func normalizeCapsGain() {
-        let out = AudioMath.normalize(signal(peak: 0.01), maxGain: 8)
+        let out = AudioMath.normalize(signal(peak: 0.01)) // the default cap of 8
         #expect(abs(peak(out) - 0.08) < 0.0001)
     }
 

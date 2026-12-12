@@ -5,15 +5,11 @@ import DictateCore
 // MARK: - Paster: puts text into the frontmost app
 
 enum Paster {
-    /// Terminals where Cmd+V works but the text on screen doesn't show a paste reliably: never typed into.
-    static let knownGoodTerminals: Set<String> = ["com.apple.Terminal", "com.googlecode.iterm2",
-                                                  "dev.warp.Warp-Stable", "com.mitchellh.ghostty"]
-
     /// Pastes `text` into the frontmost app with Cmd+V (then Return with `enter`), marked so clipboard
     /// managers leave it out, and puts the user's clipboard back 0.5 s later unless something was copied
-    /// since. `typingFallback`: if the focused text field doesn't change within 0.3 s, the app ignored
-    /// the paste, so the text is typed instead. Returns once the clipboard is restored, so the next paste
-    /// can't overlap it.
+    /// since. `typingFallback` (never with `enter`): if neither the focused text field's text nor its
+    /// selection changes within 0.3 s, the app ignored the paste, so the text is typed instead. Returns
+    /// once the clipboard is restored, so the next paste can't overlap it.
     @MainActor static func paste(_ text: String, enter: Bool, typingFallback: Bool) async {
         let pb = NSPasteboard.general
         let saved = pb.pasteboardItems?.map { item -> [NSPasteboard.PasteboardType: Data] in
@@ -30,18 +26,19 @@ enum Paster {
         pb.clearContents()
         pb.writeObjects([item])
         let ours = pb.changeCount
-        let field = typingFallback ? Field.focused() : nil
+        let front = NSWorkspace.shared.frontmostApplication
+        let watch = TypingFallback.applies(enabled: typingFallback, enter: enter, bundleID: front?.bundleIdentifier ?? "")
+        let field = watch ? front.flatMap(Field.focused) : nil
         key(KeyLayout.keyCode(for: "v") ?? 9, flags: .maskCommand) // Cmd+V on the current layout
         let restoreAt = ContinuousClock.now + .milliseconds(500)
-        if let field {
-            if await !field.changes(within: .milliseconds(300)) {
-                log("paste not seen; typing \(text.utf16.count) units")
-                await type(text)
-            }
-        } else if enter {
-            try? await Task.sleep(for: .milliseconds(50))
+        if let field, await !field.pasteSeen(within: .milliseconds(300)) {
+            log("paste not seen; typing \(text.utf16.count) units")
+            await type(text)
         }
-        if enter { key(36) } // Return, after the text is in
+        if enter { // never after typing: the fallback is off with Enter
+            try? await Task.sleep(for: .milliseconds(50))
+            key(36) // Return
+        }
         try? await Task.sleep(until: restoreAt)
         guard ClipboardPolicy.shouldRestore(changeCountAfterOurWrite: ours, current: pb.changeCount) else { return }
         pb.clearContents()
@@ -91,15 +88,14 @@ enum Paster {
     }
 }
 
-/// The focused text field of the frontmost app, when its text can be read and edited. The typing
-/// fallback only acts on a field it can watch: where it can't tell, it never types (that could double the text).
+/// The focused text field of `app`, when its text can be read and edited. The typing fallback only acts
+/// on a field it can watch: where it can't tell, it never types (that could double the text).
 @MainActor private struct Field {
     let element: AXUIElement
-    let before: String
+    let before: FieldSnapshot
 
-    static func focused() -> Field? {
-        guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid(),
-              !Paster.knownGoodTerminals.contains(app.bundleIdentifier ?? "") else { return nil }
+    static func focused(in app: NSRunningApplication) -> Field? {
+        guard app.processIdentifier != getpid() else { return nil }
         let appElement = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(appElement, 0.1) // a hung app must not stall the paste
         var ref: CFTypeRef?
@@ -109,22 +105,32 @@ enum Paster {
         AXUIElementSetMessagingTimeout(element, 0.1)
         var settable: DarwinBoolean = false
         guard AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &settable) == .success,
-              settable.boolValue, let value = value(of: element) else { return nil }
-        return Field(element: element, before: value)
+              settable.boolValue, let before = snapshot(element) else { return nil }
+        return Field(element: element, before: before)
     }
 
-    static func value(of element: AXUIElement) -> String? {
+    /// Its text and selection, or nil when the text can't be read.
+    static func snapshot(_ element: AXUIElement) -> FieldSnapshot? {
         var ref: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &ref) == .success else { return nil }
-        return ref as? String
+        guard AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &ref) == .success,
+              let value = ref as? String else { return nil }
+        var selection: Range<Int>?
+        var range = CFRange()
+        if AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &ref) == .success,
+           let ref, CFGetTypeID(ref) == AXValueGetTypeID(), AXValueGetValue(ref as! AXValue, .cfRange, &range) {
+            // Some apps report odd ranges (NSNotFound, negative lengths): those would trap in Range.
+            let (end, overflow) = range.location.addingReportingOverflow(range.length)
+            if !overflow, range.length >= 0 { selection = range.location..<end }
+        }
+        return FieldSnapshot(value: value, selection: selection)
     }
 
-    /// Checks every 50 ms. A value that can't be read any more counts as changed.
-    func changes(within limit: Duration) async -> Bool {
+    /// Checks every 50 ms whether the text or selection moved (`TypingFallback.pasteSeen`).
+    func pasteSeen(within limit: Duration) async -> Bool {
         let end = ContinuousClock.now + limit
         while ContinuousClock.now < end {
             try? await Task.sleep(for: .milliseconds(50))
-            guard let now = Field.value(of: element), now == before else { return true }
+            if TypingFallback.pasteSeen(before: before, after: Field.snapshot(element)) { return true }
         }
         return false
     }
