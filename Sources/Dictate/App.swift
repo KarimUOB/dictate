@@ -194,12 +194,12 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// The engine for this dictation: the chosen one if ready, else the other (logged), else Apple,
-    /// which then prepares itself (the launch retries stop after 5 minutes).
+    /// which finishes its setup if its model is installed (the launch retries stop after 5 minutes).
     func pickEngine() -> (Engine, Transcriber) {
         let preferred = Store.shared.settings.engine
         guard let engine = EngineSelector.choose(preferred: preferred, parakeetReady: parakeet.isReady, appleReady: apple.isReady)
         else {
-            log("no engine ready; preparing apple")
+            log("no engine ready; trying apple")
             return (.apple, apple)
         }
         if engine != preferred { log("fallback \(engine.rawValue)") }
@@ -220,13 +220,13 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func refreshBoosting() {
         guard parakeet.isReady else { return }
         let terms = Store.shared.settings.boostVocabulary ? Vocabulary.boostTerms(WordDictionary.shared.entries) : []
-        boostRetry = false
         let previous = boostTask
         boostTask = Task { @MainActor [parakeet] in
             await previous?.value
             let t0 = Date()
             do {
                 try await parakeet.setBoostTerms(terms)
+                boostRetry = false
                 log(terms.isEmpty ? "boosting off" : String(format: "boosting %d words, ready %.1fs", terms.count, Date().timeIntervalSince(t0)))
             } catch {
                 log("boosting failed: \(errorKind(error))")

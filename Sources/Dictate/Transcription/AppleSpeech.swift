@@ -7,13 +7,14 @@ final class AppleSpeech: Transcriber {
     private struct Setup { let locale: Locale; let format: AVAudioFormat }
     private let lock = NSLock()
     private var setup: Setup?
+    private var preparingInBackground = false
 
     var isReady: Bool { lock.withLock { setup != nil } }
 
     /// Picks the locale and audio format once, and downloads the speech model if macOS doesn't have it yet.
     func prepare() async throws {
         if isReady { return }
-        let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale.current) ?? Locale(identifier: "en-US")
+        let locale = await Self.locale()
         let t = Self.module(locale)
         if let req = try await AssetInventory.assetInstallationRequest(supporting: [t]) {
             log("downloading Apple speech model…")
@@ -27,8 +28,16 @@ final class AppleSpeech: Transcriber {
     }
 
     func transcribe(_ samples: [Float]) async throws -> String {
-        // Launch retries end after 5 minutes; a dictation after that still gets another try.
-        if !isReady { try await prepare() }
+        // Launch retries end after 5 minutes, so a dictation finishes the setup itself, but only when the
+        // model is installed: it never waits on a download. Otherwise the download starts in the background
+        // and this dictation fails at once (beep).
+        if !isReady {
+            guard await Self.modelInstalled() else {
+                prepareInBackground()
+                throw TranscriberError.notReady
+            }
+            try await prepare()
+        }
         guard let setup = lock.withLock({ self.setup }) else { throw TranscriberError.notReady }
         // A fresh module per dictation: a module can join only one analyzer, and reusing one crashes Speech.
         let t = Self.module(setup.locale)
@@ -55,6 +64,31 @@ final class AppleSpeech: Transcriber {
         try await analyzer.start(inputSequence: stream)
         try await analyzer.finalizeAndFinishThroughEndOfInput()
         return try await collect.value.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// One background prepare at a time; its failure is logged (error kind only).
+    private func prepareInBackground() {
+        let start = lock.withLock { () -> Bool in
+            if preparingInBackground { return false }
+            preparingInBackground = true
+            return true
+        }
+        guard start else { return }
+        Task {
+            do { try await prepare() } catch { log("apple prepare failed: \(errorKind(error))") }
+            lock.withLock { preparingInBackground = false }
+        }
+    }
+
+    private static func locale() async -> Locale {
+        await SpeechTranscriber.supportedLocale(equivalentTo: Locale.current) ?? Locale(identifier: "en-US")
+    }
+
+    /// Whether macOS has the model for our locale. Not `AssetInventory.status`: in a process that hasn't
+    /// asked for an installation request yet, it reports an installed model as `.supported`.
+    private static func modelInstalled() async -> Bool {
+        let id = await locale().identifier(.bcp47)
+        return await SpeechTranscriber.installedLocales.contains { $0.identifier(.bcp47) == id }
     }
 
     private static func module(_ locale: Locale) -> SpeechTranscriber {
