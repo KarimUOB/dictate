@@ -1,4 +1,5 @@
 import AppKit
+import DictateCore
 import SwiftUI
 
 extension App {
@@ -40,8 +41,16 @@ extension App {
             menu.addItem(a)
         }
         menu.addItem(.separator())
-        let c = item("Clean up with Haiku", #selector(toggleCleanup)); c.state = Store.shared.settings.cleanupEnabled ? .on : .off
+        let s = Store.shared.settings
+        let c = item("AI cleanup", #selector(toggleCleanup)); c.state = s.cleanupEnabled ? .on : .off
         menu.addItem(c)
+        // Temporary home for the provider until the Settings window (Task 13).
+        for p in [Provider.claude, .codex] {
+            let found = cleaners[p]?.isInstalled ?? false
+            let pi = item((p == .claude ? "Claude" : "Codex") + (found ? "" : " (not found)"), #selector(pickProvider(_:)))
+            pi.representedObject = p.rawValue; pi.indentationLevel = 1; pi.state = s.provider == p ? .on : .off
+            menu.addItem(pi)
+        }
         menu.addItem(item("Dictionary & Snippets… (\(WordDictionary.shared.entries.count) words, \(Snippets.shared.items.count) snippets)", #selector(openDictionary)))
         menu.addItem(.separator())
         if history.items.isEmpty {
@@ -81,6 +90,9 @@ extension App {
     }
 
     @objc func toggleCleanup() { Store.shared.settings.cleanupEnabled.toggle() }
+    @objc func pickProvider(_ s: NSMenuItem) {
+        if let raw = s.representedObject as? String, let p = Provider(rawValue: raw) { Store.shared.settings.provider = p }
+    }
     @objc func toggleArabic() { Store.shared.settings.arabicActive.toggle() }
     @objc func addArabic() {
         Store.shared.settings.arabicEnabled = true

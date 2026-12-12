@@ -93,6 +93,7 @@ func analyze<M: SpeechModule>(_ samples: [Float], with module: M, format fmt: AV
     }
     let analyzer = SpeechAnalyzer(modules: [module], options: .init(priority: .userInitiated, modelRetention: .processLifetime))
     let collect = Task { try await module.results.reduce(into: "") { $0 += String(text($1).characters) } }
+    defer { collect.cancel() } // the analyzer can throw before the results end
     let (stream, cont) = AsyncStream<AnalyzerInput>.makeStream()
     cont.yield(AnalyzerInput(buffer: buf)); cont.finish()
     try await analyzer.start(inputSequence: stream)

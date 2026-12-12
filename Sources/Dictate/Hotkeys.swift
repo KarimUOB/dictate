@@ -89,8 +89,7 @@ extension App {
         case .cleaning:
             pressStartedRecording = false
             skipCleanup = true
-            claude.cancel()
-            cleanupTask?.cancel()
+            if let c = cleanupJob { c.cli.cancel(jobID: c.id) }
         case .transcribing:
             pressStartedRecording = false
             skipCleanup = true // skip cleanup once transcription lands

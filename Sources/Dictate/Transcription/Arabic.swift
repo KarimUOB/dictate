@@ -52,7 +52,9 @@ final class ArabicEngine: Transcriber {
     /// Never prepares: the app checks `isReady` first and prepares in the background.
     func transcribe(_ samples: [Float]) async throws -> String {
         guard let setup = lock.withLock({ self.setup }) else { throw TranscriberError.notReady }
-        return try await analyze(samples, with: Self.module(setup.locale), format: setup.format) { $0.text }
+        let text = try await analyze(samples, with: Self.module(setup.locale), format: setup.format) { $0.text }
+        // Apple starts the text with an invisible direction mark (U+200F), which would be pasted too.
+        return String(String.UnicodeScalarView(text.unicodeScalars.drop { [0x200E, 0x200F, 0x061C].contains($0.value) }))
     }
 
     /// Punctuation on, final results only.

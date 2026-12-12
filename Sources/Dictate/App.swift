@@ -6,7 +6,8 @@
 //   Esc while active   -> cancel
 // Transcription: Parakeet (FluidAudio) by default, Apple's on-device SpeechAnalyzer when Parakeet isn't ready.
 //   Arabic (optional, "Add Arabic…" in the menu): Apple's DictationTranscriber, never an English engine.
-// Cleanup: a pre-warmed `claude -p` Haiku on the Claude subscription; if it fails, the raw transcript is pasted.
+// Cleanup: the user's own `claude` (pre-warmed `claude -p`) or `codex` login; short clean dictations skip it, and
+//   if it fails or no CLI is found, the raw transcript is pasted.
 // Auto-send (Enter after pasting): decided at recording start from the app rules and web addresses in settings.json.
 
 import AVFoundation
@@ -21,7 +22,7 @@ import Security
 enum Phase { case idle, recording, transcribing, cleaning }
 
 final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    let claude = WarmClaude()
+    let cleaners: [Provider: WarmCLI] = [.claude: WarmCLI(.claude), .codex: WarmCLI(.codex)]
     let recorder = Recorder()
     let history = History()
     let apple = AppleSpeech()
@@ -33,6 +34,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var addWordWindow: NSWindow?
     var dictWatch: Any?
     var snipWatch: Any?
+    var cleanupWatch: Any?
     var boostWatch: Any?
     var boostTask: Task<Void, Never>?
     var boostRetry = false // the last boosting update failed: try again at the next dictation
@@ -44,7 +46,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var fnDown = false, fnUsed = false, fnFired = false, spaceFired = false
     var fnHold: DispatchWorkItem?
     var job: Task<Void, Never>?
-    var cleanupTask: Task<String, Error>?
+    var cleanupJob: (cli: WarmCLI, id: UUID)? // the cleanup running now, for skip and cancel
     var skipCleanup = false
     var generation = 0
     var currentTarget: Target? // the dictation's target, from `captureTarget()` at recording start
@@ -65,15 +67,23 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !CGPreflightListenEventAccess() { log("input monitoring not granted; requesting"); CGRequestListenEventAccess() }
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         if !AXIsProcessTrustedWithOptions(opts) { log("accessibility not yet granted") }
-        claude.prewarm()
+        // Find CLIs in the login shell's PATH too, then start the cleanup process.
+        DispatchQueue.global(qos: .utility).async {
+            LoginShell.capturePATH()
+            DispatchQueue.main.async { self.refreshCleanup() }
+        }
         prepareEngines()
         dictWatch = WordDictionary.shared.$entries.dropFirst().debounce(for: .seconds(1.5), scheduler: RunLoop.main)
-            .sink { [weak self] _ in self?.claude.refresh(); self?.refreshBoosting() }
+            .sink { [weak self] _ in self?.refreshCleanup(); self?.refreshBoosting() }
         // receive(on:) so the sink reads the new value: @Published sends it before storing it.
         boostWatch = Store.shared.$settings.map(\.boostVocabulary).removeDuplicates().dropFirst()
             .receive(on: RunLoop.main).sink { [weak self] _ in self?.refreshBoosting() }
         snipWatch = Snippets.shared.$items.dropFirst().debounce(for: .seconds(1.5), scheduler: RunLoop.main)
-            .sink { [weak self] _ in self?.claude.refresh() }
+            .sink { [weak self] _ in self?.refreshCleanup() }
+        cleanupWatch = Store.shared.$settings
+            .map { ($0.cleanupEnabled, $0.provider, $0.claudeModel, $0.codexModel, $0.claudeEffort, $0.codexEffort) }
+            .removeDuplicates { $0 == $1 }.dropFirst()
+            .receive(on: RunLoop.main).sink { [weak self] _ in self?.refreshCleanup() }
         installTap()
         // Keep retrying until Accessibility is granted, so no restart is needed.
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] t in
@@ -101,6 +111,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         do {
             try recorder.start()
+            let s = Store.shared.settings
+            if s.cleanupEnabled { cleaners[s.provider]?.prewarm() } // no-op if one is waiting already
             skipCleanup = false
             generation += 1
             currentArabic = arabic
@@ -110,7 +122,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             phase = .recording
             NSSound(named: "Tink")?.play()
         } catch {
-            log("record start failed: \(error)")
+            log("record start failed: \(errorKind(error))")
             NSSound.beep()
         }
     }
@@ -118,7 +130,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func cancel() {
         generation += 1
         _ = recorder.stop()
-        claude.cancel(); cleanupTask?.cancel(); job?.cancel()
+        if let c = cleanupJob { c.cli.cancel(jobID: c.id) }
+        job?.cancel()
         phase = .idle
         NSSound(named: "Funk")?.play()
     }
@@ -154,16 +167,29 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     Output.paste(snip, thenEnter: pressEnterAfterPaste())
                     return
                 }
-                if Store.shared.settings.cleanupEnabled && !skipCleanup {
-                    phase = .cleaning
-                    let started = Date()
-                    let t = Task { try await self.claude.cleanup(raw) }
-                    cleanupTask = t
-                    do { text = try await t.value; log(String(format: "cleanup %.2fs", Date().timeIntervalSince(started))) } catch {
-                        if !skipCleanup { log("cleanup failed: \(error)") }
-                        text = raw
+                // No CLI found = cleanup off. Short clean dictations skip the AI.
+                let s = Store.shared.settings
+                if s.cleanupEnabled && !skipCleanup, let cli = cleaners[s.provider], cli.isInstalled {
+                    if s.skipShortDictations && CleanupPolicy.shouldSkip(raw) {
+                        text = CleanupPolicy.quickFormat(raw)
+                    } else {
+                        phase = .cleaning
+                        let started = Date(), id = UUID()
+                        cleanupJob = (cli, id)
+                        do {
+                            let cleaned = try await cli.run(userMessage(CleanupInput(transcript: raw, style: .standard, context: nil)), jobID: id)
+                            log(String(format: "cleanup (%@) %.2fs, %d -> %d chars", s.provider.rawValue,
+                                       Date().timeIntervalSince(started), raw.count, cleaned.count))
+                            if !skipCleanup { text = cleaned } // a skip that raced the answer still pastes raw
+                        } catch {
+                            if !skipCleanup {
+                                log(String(format: "cleanup (%@) failed: %@ after %.1fs", s.provider.rawValue,
+                                           WarmCLI.kind(error), Date().timeIntervalSince(started)))
+                            }
+                        }
+                        cleanupJob = nil
+                        guard gen == generation else { return }
                     }
-                    guard gen == generation else { return }
                 }
                 text = Snippets.shared.expand(WordDictionary.shared.applyAliases(text))
                 history.add(Item(text: text, raw: raw, date: Date()))
@@ -175,6 +201,18 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 phase = .idle
                 NSSound.beep()
             }
+        }
+    }
+
+    /// Gives each cleanup CLI its config: the current settings, dictionary and snippets for the chosen
+    /// provider while cleanup is on (its idle process restarts), nothing for the other (it stops).
+    func refreshCleanup() {
+        let s = Store.shared.settings
+        let prompt = Prompts.cleanupSystem(hints: WordDictionary.shared.promptHint() + Snippets.shared.promptHint())
+        for (p, cli) in cleaners {
+            guard s.cleanupEnabled, p == s.provider else { cli.refresh(nil); continue }
+            let (model, effort) = p == .claude ? (s.claudeModel, s.claudeEffort) : (s.codexModel, s.codexEffort)
+            cli.refresh(.init(model: ModelCatalog.resolve(p, model), effort: effort, systemPrompt: prompt))
         }
     }
 
