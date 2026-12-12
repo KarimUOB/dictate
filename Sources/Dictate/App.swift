@@ -1,5 +1,6 @@
 // Dictate: system-wide dictation for macOS.
-// Hotkey (fn alone / fn+Space / mouse button 4, read directly by the event tap; no Karabiner):
+// Shortcuts (settings.json, read directly by the event tap; no Karabiner): fn (fn+Space too) and mouse 4 dictate
+//   by default; any key combo, F-key, fn or mouse button 3+ can be bound to an action, as tap, hold or both:
 //   tap        -> start recording; tap again -> stop, transcribe, clean up, paste (+ Enter)
 //   hold       -> record while held; release -> stop, transcribe, clean up, paste (+ Enter)
 //   tap while processing -> the newest dictation skips cleanup and pastes raw, or, with "Tap while
@@ -14,7 +15,7 @@
 //   With "use app context" on, the app's name, selected text and the text around the cursor (read through
 //   Accessibility at recording start, never from password fields, capped) go with the transcript; the app's
 //   rule sets the style.
-// Edit and translate (actions, bound to shortcuts in Task 12): say what to do with the selected text and it
+// Edit and translate (actions bound to shortcuts): say what to do with the selected text and it
 //   is replaced; or speak and the translation is pasted. Both run the chosen CLI once, never press Enter.
 // Script hook (optional): the user's script gets each text on stdin before it is pasted (3 s, else unchanged).
 // Auto-send (Enter after pasting): decided at recording start from the app rules and web addresses in settings.json.
@@ -46,6 +47,7 @@ struct Job {
     var arabic: Bool // decided at recording start
     var context: ContextSnapshot? // read off the main thread from recording start; nil until it lands
     var task: Task<Void, Never>? // its transcription and cleanup
+    var heldBy: Trigger? // the push-to-talk press that started it: that press's release stops it
 }
 
 final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -59,6 +61,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var tap: CFMachPort?
     var dictWindow: NSWindow?
     var addWordWindow: NSWindow?
+    var shortcutWindow: NSWindow?
     var dictWatch: Any?
     var snipWatch: Any?
     var cleanupWatch: Any?
@@ -80,10 +83,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var waiting: [UUID: Job] = [:] // finished, waiting for an earlier dictation to paste
     var pasteQueue = PasteQueue()
     var pasting: Task<Void, Never>? // the paste in progress: the next one waits for it
-    var pressStart: Date?
-    var pressStartedRecording = false
-    var fnDown = false, fnUsed = false, fnFired = false, spaceFired = false
-    var fnHold: DispatchWorkItem?
+    var presses = PressTracker()
+    var held: [Trigger: Action] = [:] // shortcuts down now, and the action each press is for
+    var holdTimers: [Trigger: DispatchWorkItem] = [:]
+    var releasedHolds: Set<Trigger> = [] // push-to-talk releases since each trigger's last start
 
     func applicationDidFinishLaunching(_ n: Notification) {
         try? FileManager.default.createDirectory(at: appSupport, withIntermediateDirectories: true)
@@ -137,7 +140,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// `arabic`: the dictation is in Arabic (`arabicToggleOn` for `.dictate`; `.dictateArabic` always).
     /// Arabic that isn't ready beeps at once instead of recording, and its setup starts in the background.
-    func startRecording(arabic: Bool, kind: Job.Kind = .dictate) {
+    /// `heldBy`: the push-to-talk press it comes from.
+    func startRecording(arabic: Bool, kind: Job.Kind = .dictate, heldBy: Trigger? = nil) {
         if arabic && !arabicEngine.isReady {
             log("arabic not ready")
             // One attempt; the launch retries may have ended. Never downloads unless Arabic was added.
@@ -152,7 +156,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if dictation && s.cleanupEnabled { cleaners[s.provider]?.prewarm() } // no-op if one is waiting already
             var target = captureTarget()
             if !dictation { target.autoSend = false } // edit and translate never press Enter
-            let job = Job(id: UUID(), target: target, kind: kind, arabic: arabic)
+            let job = Job(id: UUID(), target: target, kind: kind, arabic: arabic, heldBy: heldBy)
             pasteQueue.enqueue(job.id)
             jobs.append(job)
             if dictation {
@@ -218,7 +222,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         AudioMute.restore() // before the sound, so it is heard
         NSSound(named: "Pop")?.play()
         let job = jobs[i]
-        guard samples.count > 16000 / 4 else { settle(job.id, nil); return } // under 0.25s: ignore
+        guard Double(samples.count) > 16000 * PressTracker.minRecording else { settle(job.id, nil); return } // too short: ignore
         let s = Store.shared.settings
         if s.keepRecordingsForAB { saveRecordingForAB(samples, arabic: job.arabic) } // as recorded, not boosted
         let audio = s.boostQuietSpeech ? AudioMath.normalize(samples) : samples
@@ -355,19 +359,26 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Actions
 
-    /// What a shortcut does. Task 12 binds shortcuts to these and wires the dictation actions.
-    func perform(_ action: Action) {
+    /// What a shortcut press does. `heldBy`: the push-to-talk press it comes from (see `route`).
+    func perform(_ action: Action, heldBy: Trigger? = nil) {
         switch action {
         case .pasteLast: pasteLast()
-        case .edit, .translate: startAIAction(action)
-        case .dictate, .dictateArabic: break
+        case .edit, .translate: startAIAction(action, heldBy: heldBy)
+        case .dictate, .dictateArabic:
+            if isRecording {
+                finishRecording() // one mic: a press while recording stops it
+            } else if jobs.isEmpty || Store.shared.settings.tapWhileProcessing == .newRecording {
+                startRecording(arabic: action == .dictateArabic || arabicToggleOn, heldBy: heldBy)
+            } else {
+                skipShown()
+            }
         }
     }
 
     /// Edit and translate: a press starts recording (the instruction, or the speech to translate); a press
     /// while recording stops it, as the dictation shortcut does. They need the chosen provider's CLI, and
     /// an edit needs selected text, read before anything can move the focus. Without them: a beep.
-    func startAIAction(_ action: Action) {
+    func startAIAction(_ action: Action, heldBy: Trigger? = nil) {
         if isRecording { finishRecording(); return }
         let provider = Store.shared.settings.provider
         guard WarmCLI.locate(provider.rawValue) != nil else {
@@ -375,7 +386,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSSound.beep()
             return
         }
-        guard action == .edit else { startRecording(arabic: arabicToggleOn, kind: .translate); return }
+        guard action == .edit else { startRecording(arabic: arabicToggleOn, kind: .translate, heldBy: heldBy); return }
         let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
         Task { @MainActor in
             guard let selected = await AXContext.selectedText(pid: pid) else {
@@ -383,18 +394,26 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 NSSound.beep()
                 return
             }
+            // The edit replaces the selection in the app it came from: that app must still be in front.
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+                log("edit: front app changed")
+                NSSound.beep()
+                return
+            }
+            if let t = heldBy, self.releasedHolds.contains(t) { log("edit: released before recording"); return }
             guard !self.isRecording else { NSSound.beep(); return } // another shortcut started recording meanwhile
             log("edit: \(selected.count) chars selected")
-            self.startRecording(arabic: self.arabicToggleOn, kind: .edit(selected: selected))
+            self.startRecording(arabic: self.arabicToggleOn, kind: .edit(selected: selected), heldBy: heldBy)
         }
     }
 
-    /// The latest dictation, pasted again into the frontmost app (no Enter), after any paste in progress.
+    /// The latest dictation, pasted again into the frontmost app (no Enter), after any paste in progress
+    /// (so the one that paste adds to the history counts).
     func pasteLast() {
-        guard let text = history.items.first?.text else { NSSound.beep(); return }
         let previous = pasting
         pasting = Task { @MainActor in
             await previous?.value
+            guard let text = self.history.items.first?.text else { NSSound.beep(); return }
             await Paster.paste(text, enter: false, typingFallback: Store.shared.settings.typingFallback)
         }
     }

@@ -21,12 +21,15 @@ extension App {
         }
     }
 
-    func menuNeedsUpdate(_ menu: NSMenu) {
+    @MainActor func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         let state: String
         let s = Store.shared.settings
         switch jobs.last?.stage {
-        case nil: state = tap == nil ? "Hotkey off: allow Accessibility, then click Retry" : "Ready (fn / mouse 4)"
+        case nil:
+            let keys = s.shortcuts.filter { $0.action == .dictate }.map { $0.trigger.title }
+            state = tap == nil ? "Hotkey off: allow Accessibility, then click Retry"
+                : keys.isEmpty ? "Ready (no dictate shortcut)" : "Ready (\(keys.joined(separator: " / ")))"
         case .recording: state = "Recording…"
         case .transcribing: state = "Transcribing…"
         case .cleaning: state = s.tapWhileProcessing == .skipCleanup ? "Cleaning up… (tap to skip)" : "Cleaning up…"
@@ -58,6 +61,7 @@ extension App {
             ti.representedObject = mode.rawValue; ti.indentationLevel = 1; ti.state = s.tapWhileProcessing == mode ? .on : .off
             menu.addItem(ti)
         }
+        menu.addItem(shortcutsItem(s.shortcuts))
         menu.addItem(item("Dictionary & Snippets… (\(WordDictionary.shared.entries.count) words, \(Snippets.shared.items.count) snippets)", #selector(openDictionary)))
         menu.addItem(.separator())
         if history.items.isEmpty {
@@ -92,6 +96,27 @@ extension App {
         menu.addItem(item("Quit Dictate", #selector(quit)))
     }
 
+    /// Temporary home for the shortcuts until the Settings window (Task 13 moves the recorder there and
+    /// removes this): each action's shortcuts, each with Remove, and "Record new…".
+    @MainActor func shortcutsItem(_ shortcuts: [ShortcutBinding]) -> NSMenuItem {
+        let sub = NSMenu()
+        for action in Action.allCases {
+            sub.addItem(withTitle: action.title, action: nil, keyEquivalent: "")
+            for b in shortcuts where b.action == action {
+                let bi = NSMenuItem(title: "\(b.trigger.title) · \(b.mode.title)", action: nil, keyEquivalent: "")
+                bi.indentationLevel = 1
+                let remove = item("Remove", #selector(removeShortcut(_:))); remove.representedObject = b
+                bi.submenu = NSMenu(); bi.submenu?.addItem(remove)
+                sub.addItem(bi)
+            }
+            let new = item("Record new…", #selector(recordShortcut(_:)))
+            new.representedObject = action.rawValue; new.indentationLevel = 1
+            sub.addItem(new)
+        }
+        let m = NSMenuItem(title: "Shortcuts", action: nil, keyEquivalent: ""); m.submenu = sub
+        return m
+    }
+
     func item(_ t: String, _ s: Selector) -> NSMenuItem {
         let m = NSMenuItem(title: t, action: s, keyEquivalent: ""); m.target = self; return m
     }
@@ -102,6 +127,25 @@ extension App {
     }
     @objc func pickTapWhileProcessing(_ s: NSMenuItem) {
         if let raw = s.representedObject as? String, let m = TapWhileProcessing(rawValue: raw) { Store.shared.settings.tapWhileProcessing = m }
+    }
+    @objc func removeShortcut(_ s: NSMenuItem) {
+        if let b = s.representedObject as? ShortcutBinding { Store.shared.settings.shortcuts.removeAll { $0 == b } }
+    }
+    @objc func recordShortcut(_ s: NSMenuItem) {
+        guard let raw = s.representedObject as? String, let action = Action(rawValue: raw) else { return }
+        shortcutWindow?.close()
+        let w = NSWindow(contentViewController: NSHostingController(rootView: NewShortcutView(action: action) { [weak self] b in
+            if let b { // one action per trigger: a new shortcut replaces the trigger's old one
+                Store.shared.settings.shortcuts = Store.shared.settings.shortcuts.filter { $0.trigger != b.trigger } + [b]
+            }
+            self?.shortcutWindow?.close()
+        }))
+        w.title = "New Shortcut"
+        w.isReleasedWhenClosed = false
+        w.center()
+        shortcutWindow = w
+        NSApp.activate(ignoringOtherApps: true)
+        w.makeKeyAndOrderFront(nil)
     }
     @objc func toggleArabic() { Store.shared.settings.arabicActive.toggle() }
     @objc func addArabic() {
@@ -140,5 +184,51 @@ extension App {
         }
         NSApp.activate(ignoringOtherApps: true)
         dictWindow?.makeKeyAndOrderFront(nil)
+    }
+}
+
+/// Temporary (Task 13 replaces it with the Settings window's Shortcuts page): records one new shortcut.
+struct NewShortcutView: View {
+    @State var action: Action
+    @State private var mode = PressMode.both
+    @State private var trigger: Trigger?
+    let done: (ShortcutBinding?) -> Void
+
+    var body: some View {
+        Form {
+            Picker("Action", selection: $action) { ForEach(Action.allCases, id: \.self) { Text($0.title).tag($0) } }
+            Picker("Press", selection: $mode) { ForEach(PressMode.allCases, id: \.self) { Text($0.title).tag($0) } }
+            LabeledContent("Shortcut") { ShortcutRecorder(trigger: $trigger) }
+            HStack {
+                Spacer()
+                Button("Cancel") { done(nil) }
+                Button("Add") { if let trigger { done(.init(trigger: trigger, action: action, mode: mode)) } }
+                    .disabled(trigger == nil)
+            }
+        }
+        .padding()
+        .frame(width: 340)
+    }
+}
+
+extension Action {
+    var title: String {
+        switch self {
+        case .dictate: return "Dictate"
+        case .dictateArabic: return "Dictate in Arabic"
+        case .edit: return "Edit selection"
+        case .translate: return "Translate"
+        case .pasteLast: return "Paste last"
+        }
+    }
+}
+
+extension PressMode {
+    var title: String {
+        switch self {
+        case .tap: return "Tap"
+        case .hold: return "Hold"
+        case .both: return "Tap or hold"
+        }
     }
 }

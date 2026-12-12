@@ -7,10 +7,10 @@ public enum Effort: String, Codable, Sendable { case low, medium, high }
 public enum Style: String, Codable, Sendable { case standard, casual, formal, code }
 /// `auto` = the notch if the screen has one, else the top.
 public enum PillPosition: String, Codable, Sendable { case auto, top, bottom }
-public enum Action: String, Codable, Sendable { case dictate, dictateArabic, edit, translate, pasteLast }
+public enum Action: String, Codable, CaseIterable, Sendable { case dictate, dictateArabic, edit, translate, pasteLast }
 /// `mouse(button:)` is the 0-based button number, so 3 = mouse 4.
-public enum Trigger: Codable, Equatable, Sendable { case fn, key(code: Int, modifiers: UInt64), mouse(button: Int) }
-public enum PressMode: String, Codable, Sendable { case tap, hold, both }
+public enum Trigger: Codable, Hashable, Sendable { case fn, key(code: Int, modifiers: UInt64), mouse(button: Int) }
+public enum PressMode: String, Codable, CaseIterable, Sendable { case tap, hold, both }
 
 public struct ShortcutBinding: Codable, Equatable, Sendable {
     public var trigger: Trigger
