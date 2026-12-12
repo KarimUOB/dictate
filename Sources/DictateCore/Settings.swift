@@ -38,6 +38,7 @@ public struct Settings: Codable, Equatable, Sendable {
     public var tapWhileProcessing = TapWhileProcessing.skipCleanup
     public var engine = Engine.parakeet
     public var parakeetModel = "tdt-v2"
+    public var boostVocabulary = true // dictionary words boost Parakeet (extra CTC model, ~100 MB)
     public var arabicEnabled = false
     public var cleanupEnabled = false
     public var provider = Provider.claude
@@ -79,6 +80,7 @@ public extension Settings {
         read(.tapWhileProcessing, &tapWhileProcessing)
         read(.engine, &engine)
         read(.parakeetModel, &parakeetModel)
+        read(.boostVocabulary, &boostVocabulary)
         read(.arabicEnabled, &arabicEnabled)
         read(.cleanupEnabled, &cleanupEnabled)
         read(.provider, &provider)

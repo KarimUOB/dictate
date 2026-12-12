@@ -31,6 +31,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var addWordWindow: NSWindow?
     var dictWatch: Any?
     var snipWatch: Any?
+    var boostWatch: Any?
+    var boostTask: Task<Void, Never>?
+    var boostRetry = false // the last boosting update failed: try again at the next dictation
 
     let pill = Pill()
     var phase: Phase = .idle { didSet { updateIcon(); let p = phase; DispatchQueue.main.async { self.pill.show(p) } } }
@@ -62,7 +65,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         claude.prewarm()
         prepareEngines()
         dictWatch = WordDictionary.shared.$entries.dropFirst().debounce(for: .seconds(1.5), scheduler: RunLoop.main)
-            .sink { [weak self] _ in self?.claude.refresh() }
+            .sink { [weak self] _ in self?.claude.refresh(); self?.refreshBoosting() }
+        // receive(on:) so the sink reads the new value: @Published sends it before storing it.
+        boostWatch = Store.shared.$settings.map(\.boostVocabulary).removeDuplicates().dropFirst()
+            .receive(on: RunLoop.main).sink { [weak self] _ in self?.refreshBoosting() }
         snipWatch = Snippets.shared.$items.dropFirst().debounce(for: .seconds(1.5), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.claude.refresh() }
         installTap()
@@ -107,18 +113,22 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSSound(named: "Pop")?.play()
         guard samples.count > 16000 / 4 else { phase = .idle; return } // under 0.25s: ignore
         if Store.shared.settings.keepRecordingsForAB { saveRecordingForAB(samples) }
-        guard let (engine, transcriber) = pickEngine() else {
-            log("no engine ready")
-            phase = .idle
-            NSSound.beep()
-            return
-        }
+        let (engine, transcriber) = pickEngine()
+        if boostRetry { refreshBoosting() }
         phase = .transcribing
         job = Task { @MainActor in
+            var used = engine
             do {
-                let t0 = Date()
-                let raw = try await transcriber.transcribe(samples)
-                log(String(format: "transcribe (%@) %.2fs for %.1fs audio", engine.rawValue, Date().timeIntervalSince(t0), Double(samples.count) / 16000))
+                let raw: String
+                do {
+                    raw = try await transcribe(samples, engine, transcriber)
+                } catch where engine == .parakeet && gen == generation && apple.isReady {
+                    // Parakeet was ready but failed on this recording: try it once with Apple.
+                    log("transcribe failed (parakeet): \(errorKind(error))")
+                    log("fallback apple")
+                    used = .apple
+                    raw = try await transcribe(samples, .apple, apple)
+                }
                 guard gen == generation else { return }
                 guard !raw.isEmpty else { phase = .idle; return }
                 var text = raw
@@ -144,7 +154,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 phase = .idle
                 Output.paste(text, thenEnter: pressEnterAfterPaste())
             } catch {
-                log("transcribe failed (\(engine.rawValue)): \(errorKind(error))")
+                log("transcribe failed (\(used.rawValue)): \(errorKind(error))")
                 guard gen == generation else { return }
                 phase = .idle
                 NSSound.beep()
@@ -158,19 +168,23 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func prepareEngines() {
         prepareWithRetry("apple") { [apple] in try await apple.prepare() }
         if Store.shared.settings.engine == .parakeet {
-            prepareWithRetry("parakeet (\(parakeet.model))") { [parakeet] in try await parakeet.prepare { _ in } }
+            prepareWithRetry("parakeet (\(parakeet.model))", { [parakeet] in try await parakeet.prepare { _ in } },
+                             then: { self.refreshBoosting() })
         }
     }
 
     /// Runs `prepare`; on failure logs the error kind and tries again after 60 s, then after 5 minutes.
-    private func prepareWithRetry(_ name: String, _ prepare: @escaping () async throws -> Void) {
-        Task {
+    /// `then` runs on the main thread once it succeeds.
+    private func prepareWithRetry(_ name: String, _ prepare: @escaping () async throws -> Void,
+                                  then ready: @escaping () -> Void = {}) {
+        Task { @MainActor in
             for delay in [0, 60, 300] {
                 try? await Task.sleep(for: .seconds(delay))
                 let t0 = Date()
                 do {
                     try await prepare()
                     log(String(format: "%@ ready %.1fs", name, Date().timeIntervalSince(t0)))
+                    ready()
                     return
                 } catch {
                     log("\(name) prepare failed: \(errorKind(error))")
@@ -179,12 +193,45 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// The engine for this dictation: the chosen one if ready, else the other (logged), else nil.
-    func pickEngine() -> (Engine, Transcriber)? {
+    /// The engine for this dictation: the chosen one if ready, else the other (logged), else Apple,
+    /// which then prepares itself (the launch retries stop after 5 minutes).
+    func pickEngine() -> (Engine, Transcriber) {
         let preferred = Store.shared.settings.engine
         guard let engine = EngineSelector.choose(preferred: preferred, parakeetReady: parakeet.isReady, appleReady: apple.isReady)
-        else { return nil }
+        else {
+            log("no engine ready; preparing apple")
+            return (.apple, apple)
+        }
         if engine != preferred { log("fallback \(engine.rawValue)") }
         return (engine, engine == .parakeet ? parakeet : apple)
+    }
+
+    /// One engine's transcription, timed in the log.
+    private func transcribe(_ samples: [Float], _ engine: Engine, _ transcriber: Transcriber) async throws -> String {
+        let t0 = Date()
+        let text = try await transcriber.transcribe(samples)
+        log(String(format: "transcribe (%@) %.2fs for %.1fs audio", engine.rawValue, Date().timeIntervalSince(t0), Double(samples.count) / 16000))
+        return text
+    }
+
+    /// Gives Parakeet the dictionary to boost, or none when boosting is off. Waits for the previous
+    /// update, so a slow first download of the CTC model can't land after a newer dictionary.
+    /// Skipped until Parakeet is ready: `prepareEngines` calls it again then.
+    func refreshBoosting() {
+        guard parakeet.isReady else { return }
+        let terms = Store.shared.settings.boostVocabulary ? Vocabulary.boostTerms(WordDictionary.shared.entries) : []
+        boostRetry = false
+        let previous = boostTask
+        boostTask = Task { @MainActor [parakeet] in
+            await previous?.value
+            let t0 = Date()
+            do {
+                try await parakeet.setBoostTerms(terms)
+                log(terms.isEmpty ? "boosting off" : String(format: "boosting %d words, ready %.1fs", terms.count, Date().timeIntervalSince(t0)))
+            } catch {
+                log("boosting failed: \(errorKind(error))")
+                boostRetry = true
+            }
+        }
     }
 }

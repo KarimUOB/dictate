@@ -49,6 +49,11 @@ public enum Vocabulary {
         return out
     }
 
+    /// The dictionary as Parakeet's vocabulary boosting takes it: the cleaned terms and their aliases.
+    public static func boostTerms(_ entries: [DictEntry]) -> [(text: String, aliases: [String])] {
+        cleaned(entries).map { (text: $0.term, aliases: $0.aliases) }
+    }
+
     /// Replace any alias with its term (whole words, any case).
     public static func applyAliases(_ text: String, _ entries: [DictEntry]) -> String {
         var t = text

@@ -22,6 +22,8 @@ final class ParakeetEngine: Transcriber {
     private enum Loaded { case tdt(AsrManager), unified(UnifiedAsrManager) }
     private let lock = NSLock()
     private var loaded: Loaded?
+    private var ctc: CtcModels?                     // the boosting model, kept while the dictionary has words
+    private var boosting: VocabularyBoostingSession? // nil = transcribe without boosting
 
     init(model: String) { self.model = model }
 
@@ -54,21 +56,60 @@ final class ParakeetEngine: Transcriber {
     }
 
     func transcribe(_ samples: [Float]) async throws -> String {
-        guard let engine = lock.withLock({ loaded }) else { throw TranscriberError.notReady }
-        return try await Self.run(engine, samples)
+        guard let (engine, boosting) = lock.withLock({ loaded.map { ($0, self.boosting) } }) else { throw TranscriberError.notReady }
+        return try await Self.run(engine, samples, boosting: boosting)
     }
 
-    private static func run(_ engine: Loaded, _ samples: [Float]) async throws -> String {
+    // MARK: Dictionary boosting
+    // A second, small model (Parakeet CTC 110M, ~100 MB, English) spots the dictionary words in the
+    // audio, and a word Parakeet wrote is replaced only when the audio favours the dictionary word.
+    // Works the same for all three models: it needs only the transcript, its token timings and the audio.
+
+    /// Dictation thresholds from FluidAudio's docs (#967): the word must win on the audio alone
+    /// (`cbw: 0`) and be spelled close to what was heard (`minSimilarity: 0.7`), so correctly heard
+    /// words ("Xcode") aren't rewritten into dictionary words.
+    static let boostThresholds = VocabularyBoostingSession.Thresholds(cbw: 0, minSimilarity: 0.7)
+
+    /// Boosts these words from now on; an empty list turns boosting off and unloads the CTC model.
+    /// Downloads the CTC model into models/ the first time. Throws if it can't be fetched or loaded,
+    /// and boosting stays as it was. Calls must not overlap (the app runs them one after another).
+    func setBoostTerms(_ terms: [(text: String, aliases: [String])]) async throws {
+        guard !terms.isEmpty else {
+            lock.withLock { boosting = nil; ctc = nil }
+            return
+        }
+        let models: CtcModels
+        if let loaded = lock.withLock({ ctc }) { models = loaded } else {
+            try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
+            let variant = CtcModelVariant.ctc110m
+            models = try await CtcModels.downloadAndLoad(
+                to: Self.directory.appendingPathComponent(variant.repo.folderName), variant: variant)
+        }
+        let vocabulary = CustomVocabularyContext(terms: terms.map { CustomVocabularyTerm(text: $0.text, aliases: $0.aliases) })
+        let session = try await VocabularyBoostingSession(
+            vocabulary: vocabulary, ctcModels: models, thresholds: Self.boostThresholds)
+        lock.withLock { ctc = models; boosting = session }
+    }
+
+    private static func run(_ engine: Loaded, _ samples: [Float],
+                            boosting: VocabularyBoostingSession? = nil) async throws -> String {
         // FluidAudio rejects clips under 0.3 s; pad short ones with silence.
         let minimum = ASRConstants.minimumRequiredSamples(forSampleRate: 16000)
         let audio = samples.count < minimum ? samples + [Float](repeating: 0, count: minimum - samples.count) : samples
-        let text: String
+        var text: String
+        let timings: [TokenTiming]
         switch engine {
         case .tdt(let manager):
             var state = TdtDecoderState.make(decoderLayers: await manager.decoderLayerCount)
-            text = try await manager.transcribe(audio, decoderState: &state).text
+            let result = try await manager.transcribe(audio, decoderState: &state)
+            (text, timings) = (result.text, result.tokenTimings ?? [])
         case .unified(let manager):
-            text = try await manager.transcribe(audio)
+            let result = try await manager.transcribeWithTimings(audio)
+            (text, timings) = (result.text, result.tokenTimings)
+        }
+        // rescore returns nil when nothing changed, and on a CTC failure (boosting never breaks a dictation).
+        if let boosting, let rescored = await boosting.rescore(text: text, tokenTimings: timings, audioSamples: audio) {
+            text = rescored.text
         }
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }

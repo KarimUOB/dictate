@@ -27,6 +27,8 @@ final class AppleSpeech: Transcriber {
     }
 
     func transcribe(_ samples: [Float]) async throws -> String {
+        // Launch retries end after 5 minutes; a dictation after that still gets another try.
+        if !isReady { try await prepare() }
         guard let setup = lock.withLock({ self.setup }) else { throw TranscriberError.notReady }
         // A fresh module per dictation: a module can join only one analyzer, and reusing one crashes Speech.
         let t = Self.module(setup.locale)

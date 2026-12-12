@@ -32,6 +32,7 @@ import Testing
         s.tapWhileProcessing = .newRecording
         s.engine = .apple
         s.parakeetModel = "v3"
+        s.boostVocabulary = false
         s.arabicEnabled = true
         s.cleanupEnabled = true
         s.provider = .codex

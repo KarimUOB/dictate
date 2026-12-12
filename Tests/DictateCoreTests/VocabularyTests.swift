@@ -30,6 +30,20 @@ import Testing
         #expect(Vocabulary.cleaned([DictEntry(term: "  New \n York ", aliases: [])]).first?.term == "New York")
     }
 
+    @Test func boostTermsMirrorCleanedEntries() {
+        let entries = [DictEntry(term: "  Kejue ", aliases: ["Cashway", " ", "cashway"]),
+                       DictEntry(term: "kejue", aliases: ["Kedge way"]),
+                       DictEntry(term: "", aliases: ["orphan"]),
+                       DictEntry(term: "Xcode", aliases: [])]
+        let boost = Vocabulary.boostTerms(entries)
+        #expect(boost.map(\.text) == ["Kejue", "Xcode"])
+        #expect(boost.map(\.aliases) == [["Cashway"], []])
+        let cleaned = Vocabulary.cleaned(entries)
+        #expect(boost.map(\.text) == cleaned.map(\.term))
+        #expect(boost.map(\.aliases) == cleaned.map(\.aliases))
+        #expect(Vocabulary.boostTerms([]).isEmpty)
+    }
+
     @Test func exactSnippetIgnoresPunctuationAndCase() {
         #expect(Vocabulary.exactSnippet("My email.", [Snippet(trigger: "my email", text: "a@b.c")]) == "a@b.c")
     }

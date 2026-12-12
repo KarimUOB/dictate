@@ -14,6 +14,10 @@ import Testing
         #expect(EngineSelector.choose(preferred: .apple, parakeetReady: true, appleReady: true) == .apple)
     }
 
+    @Test func fallsBackToParakeetWhenAppleMissing() {
+        #expect(EngineSelector.choose(preferred: .apple, parakeetReady: true, appleReady: false) == .parakeet)
+    }
+
     @Test func nilWhenNothingReady() {
         #expect(EngineSelector.choose(preferred: .parakeet, parakeetReady: false, appleReady: false) == nil)
         #expect(EngineSelector.choose(preferred: .apple, parakeetReady: false, appleReady: false) == nil)
