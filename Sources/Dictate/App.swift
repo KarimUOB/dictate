@@ -116,7 +116,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if let snip = Snippets.shared.exactMatch(raw) {
                     history.add(Item(text: snip, raw: raw, date: Date()))
                     phase = .idle
-                    Output.paste(snip, thenEnter: currentTarget?.autoSend == true)
+                    Output.paste(snip, thenEnter: pressEnterAfterPaste())
                     return
                 }
                 if Store.shared.settings.cleanupEnabled && !skipCleanup {
@@ -133,7 +133,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 text = Snippets.shared.expand(WordDictionary.shared.applyAliases(text))
                 history.add(Item(text: text, raw: raw, date: Date()))
                 phase = .idle
-                Output.paste(text, thenEnter: currentTarget?.autoSend == true)
+                Output.paste(text, thenEnter: pressEnterAfterPaste())
             } catch {
                 log("transcribe failed: \(error)")
                 guard gen == generation else { return }

@@ -24,6 +24,17 @@ extension App {
                       style: s.appRules.first { $0.bundleID == id }?.style ?? .standard)
     }
 
+    /// Enter after pasting, only if the dictation's app is still in front: the paste goes to
+    /// whatever app is frontmost, and Enter there could send a message or run a command.
+    func pressEnterAfterPaste() -> Bool {
+        guard let t = currentTarget, t.autoSend else { return false }
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == t.pid else {
+            log("front app changed; no Enter")
+            return false
+        }
+        return true
+    }
+
     /// In a browser, reads the tab's address with AppleScript, which can block (the first time it
     /// waits on the Automation prompt), so off the main thread. A match turns auto-send on for this
     /// dictation, if it is still the current one. Skipped when no web addresses are set.
