@@ -46,14 +46,16 @@ import Testing
 
     @Test func holdModeIgnoresTap() {
         var p = PressTracker()
-        #expect(p.down(key, at: 0, mode: .hold) == [])
-        #expect(p.up(key, at: 0.1) == [])
+        // A key or mouse button starts at once (no speech lost); a tap's release stops it, and the app
+        // drops a recording that short (`minRecording`), so a tap never leaves one running.
+        #expect(p.down(key, at: 0, mode: .hold) == [.start])
+        #expect(p.up(key, at: 0.1) == [.stop])
         #expect(p.down(.fn, at: 1, mode: .hold) == [])
-        #expect(p.up(.fn, at: 1.1) == [])
-        // A hold starts once it is one, and every release after that stops.
-        #expect(p.down(key, at: 2, mode: .hold) == [])
-        #expect(p.holdTimerFired(key, at: 2.3) == [.start])
-        #expect(p.up(key, at: 2.35) == [.stop])
+        #expect(p.up(.fn, at: 1.1) == []) // fn waits to know it isn't a modifier, so its tap fires nothing
+        // A hold: every release stops, however soon after the start.
+        #expect(p.down(mouse4, at: 2, mode: .hold) == [.start])
+        #expect(p.holdTimerFired(mouse4, at: 2.3) == [])
+        #expect(p.up(mouse4, at: 2.35) == [.stop])
         #expect(p.down(.fn, at: 3, mode: .hold) == [])
         #expect(p.holdTimerFired(.fn, at: 3.25) == [.start])
         #expect(p.up(.fn, at: 3.3) == [.stop])
@@ -118,9 +120,9 @@ import Testing
         for mode in [PressMode.tap, .hold, .both] {
             #expect(PressTracker.holdDelay(.fn, mode: mode) == PressTracker.fnHoldDelay)
         }
-        #expect(PressTracker.holdDelay(key, mode: .hold) == PressTracker.holdThreshold)
-        #expect(PressTracker.holdDelay(mouse4, mode: .hold) == PressTracker.holdThreshold)
-        #expect(PressTracker.holdDelay(key, mode: .both) == nil)
-        #expect(PressTracker.holdDelay(mouse4, mode: .tap) == nil)
+        for mode in [PressMode.tap, .hold, .both] {
+            #expect(PressTracker.holdDelay(key, mode: mode) == nil)
+            #expect(PressTracker.holdDelay(mouse4, mode: mode) == nil)
+        }
     }
 }

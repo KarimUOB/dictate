@@ -74,7 +74,9 @@ extension App {
     /// A shortcut's trigger went down (`b` nil: it isn't one). Returns whether the event is the shortcut's.
     func press(_ t: Trigger, _ b: ShortcutBinding?, at now: TimeInterval) -> Bool {
         guard let b else { return false }
-        guard held[t] == nil else { return true }
+        // Down while already down (fn or a mouse button; a held key's repeats never get here): its up was
+        // missed, e.g. while the tap was disabled. End that press first.
+        if held[t] != nil { _ = release(t, at: now) }
         held[t] = b.action
         route(presses.down(t, at: now, mode: b.mode), t, b.action)
         if let delay = PressTracker.holdDelay(t, mode: b.mode) {

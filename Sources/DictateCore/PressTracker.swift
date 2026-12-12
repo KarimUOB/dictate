@@ -8,11 +8,11 @@ public enum PressEvent: Equatable, Sendable { case start, stop, tap }
 /// Turns shortcut presses into `PressEvent`s. The app reports each trigger's down and up, other keys
 /// pressed while fn is down, and a hold timer it schedules for `holdDelay(_:mode:)` after a down.
 /// - fn waits `fnHoldDelay`, since fn plus another key is a modifier and fires nothing. Released sooner
-///   with no other key: a tap. Still down then: a hold.
-/// - Other triggers act on the down, except in hold mode, where a press becomes a hold after `holdThreshold`.
+///   with no other key: a tap. Still down then: a hold. Keys and mouse buttons act on the down.
 /// - both: a press acts at once, and a release `holdThreshold` or more after that is push-to-talk's stop.
-///   tap: the press toggles and the release does nothing. hold: taps do nothing, a hold starts at the
-///   timer and stops at the release.
+///   tap: the press toggles and the release does nothing. hold: the press starts and every release stops
+///   (a key or mouse tap makes a recording shorter than `minRecording`, which the app drops; an fn tap
+///   fires nothing).
 /// - A second down while the trigger is down (autorepeat) fires nothing.
 public struct PressTracker {
     public static let fnHoldDelay: TimeInterval = 0.25
@@ -20,9 +20,9 @@ public struct PressTracker {
     /// Recordings shorter than this are dropped.
     public static let minRecording: TimeInterval = 0.25
 
-    /// How long after a down the app calls `holdTimerFired`, or nil when no timer is needed.
+    /// How long after a down the app calls `holdTimerFired`, or nil when no timer is needed (only fn waits).
     public static func holdDelay(_ t: Trigger, mode: PressMode) -> TimeInterval? {
-        t == .fn ? fnHoldDelay : mode == .hold ? holdThreshold : nil
+        t == .fn ? fnHoldDelay : nil
     }
 
     private struct Press {
@@ -41,11 +41,10 @@ public struct PressTracker {
         var p = Press(mode: mode)
         defer { presses[t] = p }
         guard t != .fn else { return [] }
-        switch mode {
-        case .tap: p.acted = true; return [.tap]
-        case .both: p.acted = true; p.startedAt = at; return [.start]
-        case .hold: return []
-        }
+        p.acted = true
+        if mode == .tap { return [.tap] }
+        p.startedAt = at
+        return [.start]
     }
 
     public mutating func up(_ t: Trigger, at: TimeInterval) -> [PressEvent] {
@@ -58,7 +57,7 @@ public struct PressTracker {
     public mutating func otherKeyWhileFnDown() { presses[.fn]?.fnUsed = true }
 
     public mutating func holdTimerFired(_ t: Trigger, at: TimeInterval) -> [PressEvent] {
-        guard var p = presses[t], !p.acted, !p.fnUsed, t == .fn || p.mode == .hold else { return [] }
+        guard t == .fn, var p = presses[t], !p.acted, !p.fnUsed else { return [] }
         defer { presses[t] = p }
         p.acted = true
         if p.mode == .tap { return [.tap] }
