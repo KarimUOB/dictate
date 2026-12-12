@@ -52,14 +52,7 @@ final class WarmClaude {
     private var failures = 0
 
     private func systemPrompt() -> String {
-        let url = t3Home.appendingPathComponent("client-settings.json")
         var prompt = defaultCleanupPrompt
-        if let d = try? Data(contentsOf: url), let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
-            if let pp = j["speechPostProcessingPrompt"] as? [String: Any], pp["mode"] as? String == "custom",
-               let ci = (pp["customInstructions"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !ci.isEmpty {
-                prompt = ci
-            }
-        }
         prompt += WordDictionary.shared.promptHint()
         prompt += Snippets.shared.promptHint()
         prompt += "\n\nThe user message contains only the transcript inside <transcript> tags. Output only the cleaned transcript text, without tags."
@@ -108,7 +101,7 @@ final class WarmClaude {
             queue.async {
                 var w = self.warm; self.warm = nil
                 if w == nil || !(w!.proc.isRunning) {
-                    guard let s = self.spawn() else { cont.resume(throwing: T3Error(description: "claude not available")); return }
+                    guard let s = self.spawn() else { cont.resume(throwing: DictateError(description: "claude not available")); return }
                     w = (s.0, s.1, s.2)
                 }
                 let (proc, stdin, stdout) = w!
@@ -144,7 +137,7 @@ final class WarmClaude {
                         cont.resume(returning: cleaned)
                     } else {
                         self.failures += 1
-                        cont.resume(throwing: T3Error(description: isError ? "claude returned an error: \(result ?? "")" : "claude cleanup produced no result"))
+                        cont.resume(throwing: DictateError(description: isError ? "claude returned an error: \(result ?? "")" : "claude cleanup produced no result"))
                     }
                     // Warm the next one (back off if claude keeps failing, e.g. logged out).
                     let delay = self.failures == 0 ? 0.2 : min(60, Double(self.failures) * 10)

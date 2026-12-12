@@ -4,21 +4,22 @@
 //   hold       -> record while held; release -> stop, transcribe, clean up, paste (+ Enter)
 //   tap during cleanup -> skip cleanup, paste the raw transcript now
 //   Esc while active   -> cancel
-// Transcription: Apple's on-device SpeechAnalyzer (default) or T3 Code's local server (Parakeet), menu toggle.
-// Cleanup: a pre-warmed `claude -p` Haiku on the Claude subscription, T3 as fallback.
+// Transcription: Apple's on-device SpeechAnalyzer.
+// Cleanup: a pre-warmed `claude -p` Haiku on the Claude subscription; if it fails, the raw transcript is pasted.
+// Auto-send (Enter after pasting): decided at recording start from the app rules and web addresses in settings.json.
 
 import AVFoundation
 import AppKit
 import ApplicationServices
 import Combine
 import DictateCore
+import Security
 
 // MARK: - App
 
 enum Phase { case idle, recording, transcribing, cleaning }
 
 final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    let backend = T3Backend()
     let claude = WarmClaude()
     let recorder = Recorder()
     let history = History()
@@ -39,26 +40,15 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var cleanupTask: Task<String, Error>?
     var skipCleanup = false
     var generation = 0
-
-    /// Until Task 4's rule-based auto-send: on = the T3 entries migration writes (app rule + its localhost tab), off = none.
-    var autoSend: Bool {
-        get { Store.shared.settings.appRules.contains { $0.autoSend } || !Store.shared.settings.autoSendURLs.isEmpty }
-        set {
-            let t3 = Settings.migrated(existingUser: true, oldCleanup: nil, oldAutoSend: newValue, t3Port: t3Port())
-            var s = Store.shared.settings
-            s.appRules = t3.appRules
-            s.autoSendURLs = t3.autoSendURLs
-            Store.shared.settings = s
-        }
-    }
-    var useT3Transcription: Bool {
-        get { UserDefaults.standard.bool(forKey: "useT3Transcription") }
-        set { UserDefaults.standard.set(newValue, forKey: "useT3Transcription") }
-    }
+    var currentTarget: Target? // the dictation's target, from `captureTarget()` at recording start
 
     func applicationDidFinishLaunching(_ n: Notification) {
         try? FileManager.default.createDirectory(at: appSupport, withIntermediateDirectories: true)
         _ = Store.shared // load settings.json, or migrate on first run
+        // Drop the old transcription server's token from the Keychain (a no-op once it is gone).
+        DispatchQueue.global(qos: .utility).async {
+            SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "dictate-t3-token"] as CFDictionary)
+        }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let menu = NSMenu(); menu.delegate = self; statusItem.menu = menu
         updateIcon()
@@ -90,6 +80,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             try recorder.start()
             skipCleanup = false
             generation += 1
+            let target = captureTarget()
+            currentTarget = target
+            checkTab(of: target, generation: generation)
             phase = .recording
             NSSound(named: "Tink")?.play()
         } catch {
@@ -115,27 +108,21 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         job = Task { @MainActor in
             do {
                 let t0 = Date()
-                let raw = useT3Transcription ? try await backend.transcribe(samples) : try await AppleSpeech.transcribe(samples)
-                log(String(format: "transcribe (%@) %.2fs for %.1fs audio", useT3Transcription ? "t3" : "apple", Date().timeIntervalSince(t0), Double(samples.count) / 16000))
+                let raw = try await AppleSpeech.transcribe(samples)
+                log(String(format: "transcribe (apple) %.2fs for %.1fs audio", Date().timeIntervalSince(t0), Double(samples.count) / 16000))
                 guard gen == generation else { return }
                 guard !raw.isEmpty else { phase = .idle; return }
                 var text = raw
                 if let snip = Snippets.shared.exactMatch(raw) {
                     history.add(Item(text: snip, raw: raw, date: Date()))
                     phase = .idle
-                    Output.paste(snip, thenEnter: autoSend && isT3Frontmost())
+                    Output.paste(snip, thenEnter: currentTarget?.autoSend == true)
                     return
                 }
                 if Store.shared.settings.cleanupEnabled && !skipCleanup {
                     phase = .cleaning
                     let started = Date()
-                    let t = Task { () throws -> String in
-                        do { return try await self.claude.cleanup(raw) } catch {
-                            if Task.isCancelled || self.skipCleanup { throw error }
-                            log("warm claude failed (\(error)); falling back to T3 cleanup")
-                            return try await self.backend.cleanup(raw)
-                        }
-                    }
+                    let t = Task { try await self.claude.cleanup(raw) }
                     cleanupTask = t
                     do { text = try await t.value; log(String(format: "cleanup %.2fs", Date().timeIntervalSince(started))) } catch {
                         if !skipCleanup { log("cleanup failed: \(error)") }
@@ -146,7 +133,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 text = Snippets.shared.expand(WordDictionary.shared.applyAliases(text))
                 history.add(Item(text: text, raw: raw, date: Date()))
                 phase = .idle
-                Output.paste(text, thenEnter: autoSend && isT3Frontmost())
+                Output.paste(text, thenEnter: currentTarget?.autoSend == true)
             } catch {
                 log("transcribe failed: \(error)")
                 guard gen == generation else { return }

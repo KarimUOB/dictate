@@ -19,7 +19,7 @@ cat > $APP/Contents/Info.plist <<PLIST
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>LSUIElement</key><true/>
-  <key>NSAppleEventsUsageDescription</key><string>Dictate checks whether the current browser tab is T3 so it only auto-sends there.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Dictate reads the current browser tab's address so it can press Enter only on sites you chose.</string>
   <key>NSMicrophoneUsageDescription</key><string>Dictate records your voice while the dictation key is active.</string>
 </dict></plist>
 PLIST

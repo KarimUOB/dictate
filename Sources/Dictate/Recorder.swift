@@ -15,7 +15,7 @@ final class Recorder {
         lock.lock(); samples.removeAll(keepingCapacity: true); lock.unlock()
         let input = engine.inputNode
         let fmt = input.outputFormat(forBus: 0)
-        guard fmt.sampleRate > 0 else { throw T3Error(description: "No microphone input") }
+        guard fmt.sampleRate > 0 else { throw DictateError(description: "No microphone input") }
         converter = AVAudioConverter(from: fmt, to: target)
         input.removeTap(onBus: 0)
         input.installTap(onBus: 0, bufferSize: 4096, format: fmt) { [weak self] buf, _ in

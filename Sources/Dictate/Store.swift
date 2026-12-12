@@ -20,9 +20,18 @@ final class Store: ObservableObject {
         let existing = FileManager.default.fileExists(atPath: appSupport.appendingPathComponent("history.json").path)
             || ud.object(forKey: "cleanup") != nil
         settings = .migrated(existingUser: existing, oldCleanup: ud.object(forKey: "cleanup") as? Bool,
-                             oldAutoSend: ud.object(forKey: "autoSend") as? Bool, t3Port: t3Port())
+                             oldAutoSend: ud.object(forKey: "autoSend") as? Bool, t3Port: Self.t3Port())
         log("settings migrated (existing user: \(existing))")
         save()
+    }
+
+    /// T3 Code's local server port, for migrating its web address: server-runtime.json, or 3773.
+    private static func t3Port() -> Int {
+        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".t3/userdata/server-runtime.json")
+        if let d = try? Data(contentsOf: url),
+           let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+           let p = j["port"] as? Int { return p }
+        return 3773
     }
 
     func export(to dest: URL) throws { try write(to: dest) }

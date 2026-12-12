@@ -32,10 +32,6 @@ extension App {
         menu.addItem(withTitle: state, action: nil, keyEquivalent: "")
         if tap == nil { menu.addItem(item("Retry hotkey", #selector(retryTap))) }
         menu.addItem(.separator())
-        let a = item("Auto-send in T3 (press Enter after pasting)", #selector(toggleAutoSend)); a.state = autoSend ? .on : .off
-        menu.addItem(a)
-        let tr = item("Transcribe with T3 (Parakeet) instead of Apple", #selector(toggleT3Transcription)); tr.state = useT3Transcription ? .on : .off
-        menu.addItem(tr)
         let c = item("Clean up with Haiku", #selector(toggleCleanup)); c.state = Store.shared.settings.cleanupEnabled ? .on : .off
         menu.addItem(c)
         menu.addItem(item("Dictionary & Snippets… (\(WordDictionary.shared.entries.count) words, \(Snippets.shared.items.count) snippets)", #selector(openDictionary)))
@@ -76,8 +72,6 @@ extension App {
         let m = NSMenuItem(title: t, action: s, keyEquivalent: ""); m.target = self; return m
     }
 
-    @objc func toggleAutoSend() { autoSend.toggle() }
-    @objc func toggleT3Transcription() { useT3Transcription.toggle() }
     @objc func toggleCleanup() { Store.shared.settings.cleanupEnabled.toggle() }
     @objc func copyItem(_ s: NSMenuItem) { if s.tag < history.items.count { Output.copy(history.items[s.tag].text) } }
     @objc func copyRaw(_ s: NSMenuItem) { if s.tag < history.items.count { Output.copy(history.items[s.tag].raw) } }

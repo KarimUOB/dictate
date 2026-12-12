@@ -24,7 +24,7 @@ enum AppleSpeech {
         let t = await transcriber()
         try await ensureModel(t)
         guard let fmt = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [t]) else {
-            throw T3Error(description: "Apple speech: no audio format")
+            throw DictateError(description: "Apple speech: no audio format")
         }
         // Our recording is 16 kHz mono Float32; convert to whatever the model wants.
         let src = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
@@ -35,7 +35,7 @@ enum AppleSpeech {
         if fmt != src {
             guard let conv = AVAudioConverter(from: src, to: fmt),
                   let out = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: AVAudioFrameCount(Double(samples.count) * fmt.sampleRate / 16000) + 64)
-            else { throw T3Error(description: "Apple speech: cannot convert audio") }
+            else { throw DictateError(description: "Apple speech: cannot convert audio") }
             var fed = false; var err: NSError?
             conv.convert(to: out, error: &err) { _, status in
                 if fed { status.pointee = .endOfStream; return nil }

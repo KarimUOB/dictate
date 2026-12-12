@@ -23,18 +23,16 @@ enum Output {
         pb.clearContents()
         pb.setString(text, forType: .string)
         key(9, flags: .maskCommand) // Cmd+V
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            if thenEnter { key(36) } // Return
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                guard pb.string(forType: .string) == text else { return }
-                pb.clearContents()
-                let items = saved.map { m -> NSPasteboardItem in
-                    let it = NSPasteboardItem()
-                    for (t, d) in m { it.setData(d, forType: t) }
-                    return it
-                }
-                if !items.isEmpty { pb.writeObjects(items) }
+        if thenEnter { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { key(36) } } // Return
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
+            guard pb.string(forType: .string) == text else { return }
+            pb.clearContents()
+            let items = saved.map { m -> NSPasteboardItem in
+                let it = NSPasteboardItem()
+                for (t, d) in m { it.setData(d, forType: t) }
+                return it
             }
+            if !items.isEmpty { pb.writeObjects(items) }
         }
     }
 
