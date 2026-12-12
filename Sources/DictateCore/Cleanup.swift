@@ -50,9 +50,11 @@ public enum ModelCatalog {
         }
     }
 
+    public static func recommendedModel(_ p: Provider) -> String { models(p).first { $0.recommended }?.id ?? "" }
+
     /// The model id to run for a setting: the setting, or the recommended model when it is "".
     public static func resolve(_ p: Provider, _ setting: String) -> String {
-        setting.isEmpty ? models(p).first { $0.recommended }?.id ?? "" : setting
+        setting.isEmpty ? recommendedModel(p) : setting
     }
 }
 

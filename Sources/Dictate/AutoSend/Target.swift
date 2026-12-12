@@ -24,10 +24,28 @@ extension App {
                       style: s.appRules.first { $0.bundleID == id }?.style ?? .standard)
     }
 
-    /// Enter after pasting, only if the dictation's app is still in front: the paste goes to
-    /// whatever app is frontmost, and Enter there could send a message or run a command.
-    func pressEnterAfterPaste() -> Bool {
-        guard let t = currentTarget, t.autoSend else { return false }
+    /// Pastes into the dictation's app, bringing it to the front first if it isn't (waiting up to 0.5 s).
+    /// If it has quit, the text goes to the clipboard instead. Returns once this paste has restored the
+    /// clipboard, so the next paste can't overlap it.
+    @MainActor func paste(_ text: String, into t: Target) async {
+        guard let app = NSRunningApplication(processIdentifier: t.pid), !app.isTerminated else {
+            Output.copy(text)
+            log("target gone")
+            return
+        }
+        if !app.isActive {
+            app.activate()
+            for _ in 0..<10 where !app.isActive { try? await Task.sleep(for: .milliseconds(50)) }
+            if !app.isActive { log("target not brought to front") }
+        }
+        Output.paste(text, thenEnter: pressEnterAfterPaste(t))
+        try? await Task.sleep(for: .seconds(0.7)) // Output.paste restores the clipboard after 0.65 s
+    }
+
+    /// Enter after pasting, only if the dictation's app is in front: the paste goes to whatever app is
+    /// frontmost, and Enter there could send a message or run a command.
+    func pressEnterAfterPaste(_ t: Target) -> Bool {
+        guard t.autoSend else { return false }
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == t.pid else {
             log("front app changed; no Enter")
             return false
@@ -37,16 +55,16 @@ extension App {
 
     /// In a browser, reads the tab's address with AppleScript, which can block (the first time it
     /// waits on the Automation prompt), so off the main thread. A match turns auto-send on for this
-    /// dictation, if it is still the current one. Skipped when no web addresses are set.
-    func checkTab(of target: Target, generation gen: Int) {
+    /// dictation, if it hasn't pasted yet. Skipped when no web addresses are set.
+    func checkTab(of job: Job) {
         let s = Store.shared.settings
-        guard !target.autoSend, !s.autoSendURLs.isEmpty, AutoSend.needsTabURL(bundleID: target.bundleID) else { return }
-        let id = target.bundleID
+        guard !job.target.autoSend, !s.autoSendURLs.isEmpty, AutoSend.needsTabURL(bundleID: job.target.bundleID) else { return }
+        let bundleID = job.target.bundleID, id = job.id
         tabQueue.async {
-            let send = AutoSend.shouldSend(bundleID: id, tabURL: frontTabURL(id), rules: s.appRules, urls: s.autoSendURLs)
+            let send = AutoSend.shouldSend(bundleID: bundleID, tabURL: frontTabURL(bundleID), rules: s.appRules, urls: s.autoSendURLs)
             DispatchQueue.main.async {
-                guard send, gen == self.generation else { return }
-                self.currentTarget?.autoSend = true
+                guard send else { return }
+                if let i = self.jobIndex(id) { self.jobs[i].target.autoSend = true } else { self.waiting[id]?.target.autoSend = true }
             }
         }
     }

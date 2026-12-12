@@ -4,7 +4,7 @@ import AppKit
 
 final class PillView: NSView {
     var text = ""
-    var mode: Phase = .idle
+    var mode = Job.Stage.recording
     var levels = [CGFloat](repeating: 0, count: 14)
     var spin: CGFloat = 0
 
@@ -87,14 +87,14 @@ final class Pill {
         panel.setFrameOrigin(NSPoint(x: vf.midX - f.width / 2, y: vf.maxY - f.height - 8))
     }
 
-    func show(_ phase: Phase) {
-        guard phase != .idle else { hide(); return }
-        view.mode = phase
-        switch phase {
+    /// nil hides it.
+    func show(_ stage: Job.Stage?) {
+        guard let stage else { hide(); return }
+        view.mode = stage
+        switch stage {
         case .recording: view.text = "Listening"
         case .transcribing: view.text = "Transcribing"
-        case .cleaning: view.text = "Cleaning · tap to skip"
-        case .idle: break
+        case .cleaning: view.text = "Cleaning · click to skip"
         }
         if !panel.isVisible {
             place(); panel.alphaValue = 1; panel.orderFrontRegardless()
@@ -102,7 +102,7 @@ final class Pill {
                 rebuild(); place(); panel.orderFrontRegardless()
                 log("pill rebuilt: was off the active Space")
             }
-            log("pill show \(phase) frame=\(panel.frame) visible=\(panel.isVisible) onActiveSpace=\(panel.isOnActiveSpace) occl=\(panel.occlusionState.contains(.visible))")
+            log("pill show \(stage) frame=\(panel.frame) visible=\(panel.isVisible) onActiveSpace=\(panel.isOnActiveSpace) occl=\(panel.occlusionState.contains(.visible))")
         }
         if timer == nil {
             timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in

@@ -105,4 +105,10 @@ import Testing
         }
         #expect(ModelCatalog.models(.claude).first(where: \.recommended)?.id == "claude-haiku-5-5")
     }
+
+    @Test func settingsDefaultsComeFromCatalog() {
+        #expect(Settings.defaults.claudeModel == ModelCatalog.recommendedModel(.claude))
+        #expect(Settings.defaults.claudeEffort == ModelCatalog.recommendedEffort(.claude))
+        #expect(Settings.defaults.codexEffort == ModelCatalog.recommendedEffort(.codex))
+    }
 }

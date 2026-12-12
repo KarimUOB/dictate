@@ -2,8 +2,11 @@
 // Hotkey (fn alone / fn+Space / mouse button 4, read directly by the event tap; no Karabiner):
 //   tap        -> start recording; tap again -> stop, transcribe, clean up, paste (+ Enter)
 //   hold       -> record while held; release -> stop, transcribe, clean up, paste (+ Enter)
-//   tap during cleanup -> skip cleanup, paste the raw transcript now
-//   Esc while active   -> cancel
+//   tap while processing -> the newest dictation skips cleanup and pastes raw, or, with "Tap while
+//                           processing" set to new recording, another dictation starts
+//   Esc while active     -> cancel the newest dictation only
+// Overlap: dictations transcribe and clean up side by side, and paste in spoken order, each into the app
+//   it was started in.
 // Transcription: Parakeet (FluidAudio) by default, Apple's on-device SpeechAnalyzer when Parakeet isn't ready.
 //   Arabic (optional, "Add Arabic…" in the menu): Apple's DictationTranscriber, never an English engine.
 // Cleanup: the user's own `claude` (pre-warmed `claude -p`) or `codex` login; short clean dictations skip it, and
@@ -19,7 +22,17 @@ import Security
 
 // MARK: - App
 
-enum Phase { case idle, recording, transcribing, cleaning }
+/// One dictation, from recording start until it is pasted or dropped.
+struct Job {
+    enum Stage { case recording, transcribing, cleaning }
+    let id: UUID // also its cleanup's job id
+    var target: Target
+    var stage = Stage.recording
+    var raw: String? // the transcript, once there is one
+    var skipCleanup = false
+    var arabic: Bool // decided at recording start
+    var task: Task<Void, Never>? // its transcription and cleanup
+}
 
 final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let cleaners: [Provider: WarmCLI] = [.claude: WarmCLI(.claude), .codex: WarmCLI(.codex)]
@@ -40,17 +53,23 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var boostRetry = false // the last boosting update failed: try again at the next dictation
 
     let pill = Pill()
-    var phase: Phase = .idle { didSet { updateIcon(); let p = phase; DispatchQueue.main.async { self.pill.show(p) } } }
+    /// Dictations in progress, oldest first. Only the newest can be recording (one mic). The pill and
+    /// the menu-bar icon show the newest.
+    var jobs: [Job] = [] {
+        didSet {
+            let stage = jobs.last?.stage
+            guard stage != oldValue.last?.stage else { return }
+            updateIcon()
+            DispatchQueue.main.async { self.pill.show(stage) }
+        }
+    }
+    var waiting: [UUID: Job] = [:] // finished, waiting for an earlier dictation to paste
+    var pasteQueue = PasteQueue()
+    var pasting: Task<Void, Never>? // the paste in progress: the next one waits for it
     var pressStart: Date?
     var pressStartedRecording = false
     var fnDown = false, fnUsed = false, fnFired = false, spaceFired = false
     var fnHold: DispatchWorkItem?
-    var job: Task<Void, Never>?
-    var cleanupJob: (cli: WarmCLI, id: UUID)? // the cleanup running now, for skip and cancel
-    var skipCleanup = false
-    var generation = 0
-    var currentTarget: Target? // the dictation's target, from `captureTarget()` at recording start
-    var currentArabic = false // the dictation is in Arabic, decided at recording start
 
     func applicationDidFinishLaunching(_ n: Notification) {
         try? FileManager.default.createDirectory(at: appSupport, withIntermediateDirectories: true)
@@ -113,13 +132,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             try recorder.start()
             let s = Store.shared.settings
             if s.cleanupEnabled { cleaners[s.provider]?.prewarm() } // no-op if one is waiting already
-            skipCleanup = false
-            generation += 1
-            currentArabic = arabic
-            let target = captureTarget()
-            currentTarget = target
-            checkTab(of: target, generation: generation)
-            phase = .recording
+            let job = Job(id: UUID(), target: captureTarget(), arabic: arabic)
+            pasteQueue.enqueue(job.id)
+            jobs.append(job)
+            checkTab(of: job)
             NSSound(named: "Tink")?.play()
         } catch {
             log("record start failed: \(errorKind(error))")
@@ -127,85 +143,123 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    func cancel() {
-        generation += 1
-        _ = recorder.stop()
-        if let c = cleanupJob { c.cli.cancel(jobID: c.id) }
-        job?.cancel()
-        phase = .idle
+    var isRecording: Bool { jobs.last?.stage == .recording }
+
+    func jobIndex(_ id: UUID) -> Int? { jobs.firstIndex { $0.id == id } }
+
+    /// Esc (and, from Task 14, the pill's X): cancels the newest dictation only. Earlier ones carry on.
+    func cancelShown() {
+        guard let job = jobs.last else { return }
+        if job.stage == .recording { _ = recorder.stop() }
+        settle(job.id, nil)
+        job.task?.cancel()
+        cleaners.values.forEach { $0.cancel(jobID: job.id) } // a no-op unless it is cleaning
         NSSound(named: "Funk")?.play()
     }
 
+    /// A tap while processing (by default) and, from Task 14, a click on the pill: the newest dictation
+    /// skips cleanup and pastes raw.
+    func skipShown() {
+        guard let i = jobs.indices.last else { return }
+        switch jobs[i].stage {
+        case .recording: break
+        case .transcribing: jobs[i].skipCleanup = true // skip cleanup once the transcript lands
+        case .cleaning:
+            let id = jobs[i].id
+            if let raw = jobs[i].raw { settle(id, expanded(raw), raw: true) }
+            cleaners.values.forEach { $0.cancel(jobID: id) }
+        }
+    }
+
     func finishRecording() {
+        guard let i = jobs.indices.last, jobs[i].stage == .recording else { return }
         let samples = recorder.stop()
-        let gen = generation
         NSSound(named: "Pop")?.play()
-        guard samples.count > 16000 / 4 else { phase = .idle; return } // under 0.25s: ignore
-        if Store.shared.settings.keepRecordingsForAB { saveRecordingForAB(samples, arabic: currentArabic) }
-        let (engine, transcriber) = pickEngine(arabic: currentArabic)
+        let job = jobs[i]
+        guard samples.count > 16000 / 4 else { settle(job.id, nil); return } // under 0.25s: ignore
+        if Store.shared.settings.keepRecordingsForAB { saveRecordingForAB(samples, arabic: job.arabic) }
+        let (engine, transcriber) = pickEngine(arabic: job.arabic)
         if boostRetry { refreshBoosting() }
-        phase = .transcribing
-        job = Task { @MainActor in
-            var used = engine
+        jobs[i].stage = .transcribing
+        jobs[i].task = Task { @MainActor in await self.process(job.id, samples, engine, transcriber) }
+    }
+
+    /// Transcribes and cleans up one dictation, then settles it. Stops quietly once it is cancelled.
+    @MainActor private func process(_ id: UUID, _ samples: [Float], _ engine: EngineChoice, _ transcriber: Transcriber) async {
+        var used = engine
+        let raw: String
+        do {
             do {
-                let raw: String
-                do {
-                    raw = try await transcribe(samples, engine, transcriber)
-                } catch where engine == .base(.parakeet) && gen == generation && apple.isReady {
-                    // Parakeet was ready but failed on this recording: try it once with Apple.
-                    log("transcribe failed (parakeet): \(errorKind(error))")
-                    log("fallback apple")
-                    used = .base(.apple)
-                    raw = try await transcribe(samples, used, apple)
-                }
-                guard gen == generation else { return }
-                guard !raw.isEmpty else { phase = .idle; return }
-                var text = raw
-                if let snip = Snippets.shared.exactMatch(raw) {
-                    history.add(Item(text: snip, raw: raw, date: Date()))
-                    phase = .idle
-                    Output.paste(snip, thenEnter: pressEnterAfterPaste())
-                    return
-                }
-                // No CLI found = cleanup off. Short clean dictations skip the AI.
-                let s = Store.shared.settings
-                if s.cleanupEnabled && !skipCleanup, let cli = cleaners[s.provider], cli.isInstalled {
-                    if s.skipShortDictations && CleanupPolicy.shouldSkip(raw) {
-                        text = CleanupPolicy.quickFormat(raw)
-                    } else {
-                        phase = .cleaning
-                        let started = Date(), id = UUID()
-                        cleanupJob = (cli, id)
-                        do {
-                            let cleaned = try await cli.run(userMessage(CleanupInput(transcript: raw, style: .standard, context: nil)), jobID: id)
-                            log(String(format: "cleanup (%@) %.2fs, %d -> %d chars", s.provider.rawValue,
-                                       Date().timeIntervalSince(started), raw.count, cleaned.count))
-                            if !skipCleanup { text = cleaned } // a skip that raced the answer still pastes raw
-                        } catch {
-                            if !skipCleanup {
-                                log(String(format: "cleanup (%@) failed: %@ after %.1fs", s.provider.rawValue,
-                                           WarmCLI.kind(error), Date().timeIntervalSince(started)))
-                            }
-                        }
-                        cleanupJob = nil
-                        guard gen == generation else { return }
-                    }
-                }
-                text = Snippets.shared.expand(WordDictionary.shared.applyAliases(text))
-                history.add(Item(text: text, raw: raw, date: Date()))
-                phase = .idle
-                Output.paste(text, thenEnter: pressEnterAfterPaste())
-            } catch {
-                log("transcribe failed (\(used.name)): \(errorKind(error))")
-                guard gen == generation else { return }
-                phase = .idle
-                NSSound.beep()
+                raw = try await transcribe(samples, engine, transcriber)
+            } catch where engine == .base(.parakeet) && jobIndex(id) != nil && apple.isReady {
+                // Parakeet was ready but failed on this recording: try it once with Apple.
+                log("transcribe failed (parakeet): \(errorKind(error))")
+                log("fallback apple")
+                used = .base(.apple)
+                raw = try await transcribe(samples, used, apple)
+            }
+        } catch {
+            guard jobIndex(id) != nil else { return } // cancelled
+            log("transcribe failed (\(used.name)): \(errorKind(error))")
+            NSSound.beep()
+            settle(id, nil)
+            return
+        }
+        guard let i = jobIndex(id) else { return } // cancelled
+        jobs[i].raw = raw
+        guard !raw.isEmpty else { settle(id, nil); return }
+        if let snip = Snippets.shared.exactMatch(raw) { settle(id, snip); return }
+        // Cleanup off or skipped, or no CLI found: the transcript as it is. Short clean dictations skip the AI.
+        let s = Store.shared.settings
+        guard s.cleanupEnabled, !jobs[i].skipCleanup, let cli = cleaners[s.provider], cli.isInstalled else {
+            settle(id, expanded(raw)); return
+        }
+        if s.skipShortDictations && CleanupPolicy.shouldSkip(raw) {
+            settle(id, expanded(CleanupPolicy.quickFormat(raw))); return
+        }
+        jobs[i].stage = .cleaning
+        let started = Date()
+        do {
+            let cleaned = try await cli.run(userMessage(CleanupInput(transcript: raw, style: .standard, context: nil)), jobID: id)
+            log(String(format: "cleanup (%@) %.2fs, %d -> %d chars", s.provider.rawValue,
+                       Date().timeIntervalSince(started), raw.count, cleaned.count))
+            settle(id, expanded(cleaned)) // ignored if a skip got there first
+        } catch {
+            guard jobIndex(id) != nil else { return } // skipped or cancelled: settled already, not a failure
+            log(String(format: "cleanup (%@) failed: %@ after %.1fs", s.provider.rawValue,
+                       WarmCLI.kind(error), Date().timeIntervalSince(started)))
+            settle(id, expanded(raw), raw: true)
+        }
+    }
+
+    /// Dictionary aliases, then snippets.
+    private func expanded(_ text: String) -> String { Snippets.shared.expand(WordDictionary.shared.applyAliases(text)) }
+
+    /// The dictation is done: `text` pastes in its place in spoken order (`raw`: cleanup failed or was
+    /// skipped), or nil drops it. Pastes whatever this unblocks. The first call per dictation wins.
+    func settle(_ id: UUID, _ text: String?, raw: Bool = false) {
+        guard let i = jobIndex(id) else { return }
+        let job = jobs.remove(at: i)
+        let ready: [(UUID, String)]
+        if let text {
+            waiting[id] = job
+            ready = raw ? pasteQueue.fail(id, raw: text) : pasteQueue.complete(id, text: text)
+        } else {
+            ready = pasteQueue.cancel(id)
+        }
+        for (id, text) in ready {
+            guard let job = waiting.removeValue(forKey: id) else { continue }
+            history.add(Item(text: text, raw: job.raw ?? text, date: Date()))
+            let previous = pasting
+            pasting = Task { @MainActor in
+                await previous?.value
+                await self.paste(text, into: job.target)
             }
         }
     }
 
     /// Gives each cleanup CLI its config: the current settings, dictionary and snippets for the chosen
-    /// provider while cleanup is on (its idle process restarts), nothing for the other (it stops).
+    /// provider while cleanup is on (its idle process restarts if that changed), nothing for the other (it stops).
     func refreshCleanup() {
         let s = Store.shared.settings
         let prompt = Prompts.cleanupSystem(hints: WordDictionary.shared.promptHint() + Snippets.shared.promptHint())

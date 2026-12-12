@@ -8,8 +8,8 @@ extension App {
     func updateIcon() {
         DispatchQueue.main.async {
             let name: String
-            switch self.phase {
-            case .idle: name = "mic"
+            switch self.jobs.last?.stage {
+            case nil: name = "mic"
             case .recording: name = "mic.fill"
             case .transcribing: name = "waveform"
             case .cleaning: name = "sparkles"
@@ -24,11 +24,12 @@ extension App {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         let state: String
-        switch phase {
-        case .idle: state = tap == nil ? "Hotkey off: allow Accessibility, then click Retry" : "Ready (fn / mouse 4)"
+        let s = Store.shared.settings
+        switch jobs.last?.stage {
+        case nil: state = tap == nil ? "Hotkey off: allow Accessibility, then click Retry" : "Ready (fn / mouse 4)"
         case .recording: state = "Recording…"
         case .transcribing: state = "Transcribing…"
-        case .cleaning: state = "Cleaning up… (tap to skip)"
+        case .cleaning: state = s.tapWhileProcessing == .skipCleanup ? "Cleaning up… (tap to skip)" : "Cleaning up…"
         }
         menu.addItem(withTitle: state, action: nil, keyEquivalent: "")
         if tap == nil { menu.addItem(item("Retry hotkey", #selector(retryTap))) }
@@ -41,7 +42,6 @@ extension App {
             menu.addItem(a)
         }
         menu.addItem(.separator())
-        let s = Store.shared.settings
         let c = item("AI cleanup", #selector(toggleCleanup)); c.state = s.cleanupEnabled ? .on : .off
         menu.addItem(c)
         // Temporary home for the provider until the Settings window (Task 13).
@@ -50,6 +50,13 @@ extension App {
             let pi = item((p == .claude ? "Claude" : "Codex") + (found ? "" : " (not found)"), #selector(pickProvider(_:)))
             pi.representedObject = p.rawValue; pi.indentationLevel = 1; pi.state = s.provider == p ? .on : .off
             menu.addItem(pi)
+        }
+        // Temporary home for "Tap while processing" until the Settings window (Task 13).
+        menu.addItem(withTitle: "Tap while processing:", action: nil, keyEquivalent: "")
+        for (mode, title) in [(TapWhileProcessing.skipCleanup, "Skip cleanup, paste raw"), (.newRecording, "Start a new recording")] {
+            let ti = item(title, #selector(pickTapWhileProcessing(_:)))
+            ti.representedObject = mode.rawValue; ti.indentationLevel = 1; ti.state = s.tapWhileProcessing == mode ? .on : .off
+            menu.addItem(ti)
         }
         menu.addItem(item("Dictionary & Snippets… (\(WordDictionary.shared.entries.count) words, \(Snippets.shared.items.count) snippets)", #selector(openDictionary)))
         menu.addItem(.separator())
@@ -92,6 +99,9 @@ extension App {
     @objc func toggleCleanup() { Store.shared.settings.cleanupEnabled.toggle() }
     @objc func pickProvider(_ s: NSMenuItem) {
         if let raw = s.representedObject as? String, let p = Provider(rawValue: raw) { Store.shared.settings.provider = p }
+    }
+    @objc func pickTapWhileProcessing(_ s: NSMenuItem) {
+        if let raw = s.representedObject as? String, let m = TapWhileProcessing(rawValue: raw) { Store.shared.settings.tapWhileProcessing = m }
     }
     @objc func toggleArabic() { Store.shared.settings.arabicActive.toggle() }
     @objc func addArabic() {

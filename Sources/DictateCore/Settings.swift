@@ -43,10 +43,10 @@ public struct Settings: Codable, Equatable, Sendable {
     public var arabicActive = false // the Arabic toggle: `.dictate` uses Arabic (only while arabicEnabled)
     public var cleanupEnabled = false
     public var provider = Provider.claude
-    public var claudeModel = "claude-haiku-5-5"
+    public var claudeModel = ModelCatalog.recommendedModel(.claude)
     public var codexModel = "" // "" = the recommended model
-    public var claudeEffort = Effort.low
-    public var codexEffort = Effort.low
+    public var claudeEffort = ModelCatalog.recommendedEffort(.claude)
+    public var codexEffort = ModelCatalog.recommendedEffort(.codex)
     public var skipShortDictations = true
     public var appRules: [AppRule] = []
     public var autoSendURLs: [String] = [] // "host:port", e.g. "localhost:3773"

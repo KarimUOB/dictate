@@ -44,8 +44,8 @@ extension App {
         default: break
         }
         let code = e.getIntegerValueField(.keyboardEventKeycode)
-        if code == kEscape, type == .keyDown, phase != .idle {
-            cancel(); return true
+        if code == kEscape, type == .keyDown, !jobs.isEmpty {
+            cancelShown(); return true
         }
         // fn+Space = hotkey; any other key while fn is down means fn was a modifier, not the hotkey.
         if code == kSpace, fnDown || spaceFired {
@@ -79,26 +79,20 @@ extension App {
 
     func keyDown() {
         pressStart = Date()
-        switch phase {
-        case .idle:
+        pressStartedRecording = false
+        if isRecording {
+            finishRecording() // one mic: a tap while recording stops it
+        } else if jobs.isEmpty || Store.shared.settings.tapWhileProcessing == .newRecording {
             pressStartedRecording = true
             startRecording(arabic: arabicToggleOn)
-        case .recording:
-            pressStartedRecording = false
-            finishRecording()
-        case .cleaning:
-            pressStartedRecording = false
-            skipCleanup = true
-            if let c = cleanupJob { c.cli.cancel(jobID: c.id) }
-        case .transcribing:
-            pressStartedRecording = false
-            skipCleanup = true // skip cleanup once transcription lands
+        } else {
+            skipShown()
         }
     }
 
     func keyUp() {
         defer { pressStart = nil; pressStartedRecording = false }
-        guard phase == .recording, pressStartedRecording, let s = pressStart else { return }
+        guard isRecording, pressStartedRecording, let s = pressStart else { return }
         if Date().timeIntervalSince(s) >= holdThreshold { finishRecording() } // hold = push-to-talk
     }
 }

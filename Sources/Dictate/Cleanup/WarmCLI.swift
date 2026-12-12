@@ -88,9 +88,11 @@ final class WarmCLI: @unchecked Sendable {
     /// Starts an idle process now, so the next cleanup has no startup delay (claude only).
     func prewarm() { queue.async { self.warmIfNeeded() } }
 
-    /// Replaces the config and restarts the idle process. `nil` = not in use: stops it.
+    /// Replaces the config and restarts the idle process; an unchanged config does nothing.
+    /// `nil` = not in use: stops it.
     func refresh(_ config: Config?) {
         queue.async {
+            guard config != self.config else { return }
             self.config = config
             if let w = self.idle, w.process.isRunning { w.process.terminate() }
             self.idle = nil
@@ -163,8 +165,9 @@ final class WarmCLI: @unchecked Sendable {
         }
     }
 
+    /// Not installed: nothing to warm and nothing to log (cleanup then behaves as off).
     private func warmIfNeeded() {
-        guard provider == .claude, let config, idle?.process.isRunning != true else { return }
+        guard provider == .claude, let config, idle?.process.isRunning != true, isInstalled else { return }
         do { idle = try start(config) } catch {
             log("cleanup (\(provider.rawValue)) warm-up failed: \(Self.kind(error))")
             idle = nil
@@ -242,11 +245,11 @@ private final class Proc {
                 timeout.cancel(); stop(.cannotWrite); return
             }
             let answer = readAnswer()
-            timeout.cancel()
             if process.isRunning { process.terminate() }
-            if let answer { finish(answer); return }
-            process.waitUntilExit()
-            finish(.failure(.noAnswer(exitCode: process.terminationStatus)))
+            // The timer stays armed through the wait: a CLI that ignores SIGTERM can't hang the job.
+            if answer == nil { process.waitUntilExit() }
+            finish(answer ?? .failure(.noAnswer(exitCode: process.terminationStatus)))
+            timeout.cancel()
         }
     }
 
