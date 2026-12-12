@@ -11,6 +11,12 @@
 //   Arabic (optional, "Add Arabic…" in the menu): Apple's DictationTranscriber, never an English engine.
 // Cleanup: the user's own `claude` (pre-warmed `claude -p`) or `codex` login; short clean dictations skip it, and
 //   if it fails or no CLI is found, the raw transcript is pasted.
+//   With "use app context" on, the app's name, selected text and the text around the cursor (read through
+//   Accessibility at recording start, never from password fields, capped) go with the transcript; the app's
+//   rule sets the style.
+// Edit and translate (actions, bound to shortcuts in Task 12): say what to do with the selected text and it
+//   is replaced; or speak and the translation is pasted. Both run the chosen CLI once, never press Enter.
+// Script hook (optional): the user's script gets each text on stdin before it is pasted (3 s, else unchanged).
 // Auto-send (Enter after pasting): decided at recording start from the app rules and web addresses in settings.json.
 // Paste: Cmd+V marked so clipboard managers skip it, then the clipboard is put back; typed instead when the
 //   focused text field ignores the paste. While recording, the output is muted; quiet speech is boosted
@@ -28,12 +34,17 @@ import Security
 /// One dictation, from recording start until it is pasted or dropped.
 struct Job {
     enum Stage { case recording, transcribing, cleaning }
+    /// A dictation pastes its text; an edit replaces `selected` as its spoken instruction says; a
+    /// translation pastes the speech in the translate-to language.
+    enum Kind: Equatable { case dictate, edit(selected: String), translate }
     let id: UUID // also its cleanup's job id
     var target: Target
+    var kind = Kind.dictate
     var stage = Stage.recording
     var raw: String? // the transcript, once there is one
     var skipCleanup = false
     var arabic: Bool // decided at recording start
+    var context: ContextSnapshot? // read off the main thread from recording start; nil until it lands
     var task: Task<Void, Never>? // its transcription and cleanup
 }
 
@@ -126,7 +137,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// `arabic`: the dictation is in Arabic (`arabicToggleOn` for `.dictate`; `.dictateArabic` always).
     /// Arabic that isn't ready beeps at once instead of recording, and its setup starts in the background.
-    func startRecording(arabic: Bool) {
+    func startRecording(arabic: Bool, kind: Job.Kind = .dictate) {
         if arabic && !arabicEngine.isReady {
             log("arabic not ready")
             // One attempt; the launch retries may have ended. Never downloads unless Arabic was added.
@@ -137,11 +148,17 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         do {
             try recorder.start()
             let s = Store.shared.settings
-            if s.cleanupEnabled { cleaners[s.provider]?.prewarm() } // no-op if one is waiting already
-            let job = Job(id: UUID(), target: captureTarget(), arabic: arabic)
+            let dictation = kind == .dictate
+            if dictation && s.cleanupEnabled { cleaners[s.provider]?.prewarm() } // no-op if one is waiting already
+            var target = captureTarget()
+            if !dictation { target.autoSend = false } // edit and translate never press Enter
+            let job = Job(id: UUID(), target: target, kind: kind, arabic: arabic)
             pasteQueue.enqueue(job.id)
             jobs.append(job)
-            checkTab(of: job)
+            if dictation {
+                checkTab(of: job)
+                if s.cleanupEnabled && s.useContext { readContext(of: job) }
+            }
             let tink = NSSound(named: "Tink")
             tink?.play()
             if s.muteWhileRecording { AudioMute.muteIfNeeded(after: tink?.duration ?? 0) } // after the sound is heard
@@ -149,6 +166,19 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             log("record start failed: \(errorKind(error))")
             AudioMute.restore()
             NSSound.beep()
+        }
+    }
+
+    /// Reads what the dictation's app shows, off the main thread, for its cleanup. Cleanup never waits for
+    /// it: a dictation whose read hasn't landed by then is cleaned without it. Logs lengths only.
+    func readContext(of job: Job) {
+        let id = job.id, pid = job.target.pid
+        Task { @MainActor in
+            let t0 = Date()
+            let context = await AXContext.read(pid: pid)
+            let n = (context?.selected?.count ?? 0) + (context?.nearby?.count ?? 0)
+            log(String(format: "context %d (%.2fs)", n, Date().timeIntervalSince(t0)))
+            if let i = self.jobIndex(id) { self.jobs[i].context = context }
         }
     }
 
@@ -174,9 +204,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .recording: break
         case .transcribing: jobs[i].skipCleanup = true // skip cleanup once the transcript lands
         case .cleaning:
-            let id = jobs[i].id
+            if case .edit = jobs[i].kind { return } // nothing raw to paste over the selection: Esc cancels an edit
+            let id = jobs[i].id, task = jobs[i].task
             if let raw = jobs[i].raw { settle(id, expanded(raw), raw: true) }
             cleaners.values.forEach { $0.cancel(jobID: id) }
+            task?.cancel() // stops a translation's CLI
         }
     }
 
@@ -227,6 +259,25 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let i = jobIndex(id) else { return } // cancelled
         jobs[i].raw = raw
         guard !raw.isEmpty else { settle(id, nil); return }
+        switch jobs[i].kind {
+        case .dictate: break
+        case .edit(let selected):
+            jobs[i].stage = .cleaning
+            if let edited = await runOnce(id, .edit, Prompts.edit, editMessage(selected: selected, instruction: raw)) {
+                settle(id, withEdges(of: selected, edited))
+            } else if jobIndex(id) != nil {
+                NSSound.beep() // the selection stays as it was: the instruction is never pasted over it
+                settle(id, nil)
+            }
+            return
+        case .translate:
+            if jobs[i].skipCleanup { settle(id, expanded(raw), raw: true); return }
+            jobs[i].stage = .cleaning
+            let message = userMessage(CleanupInput(transcript: raw, style: .standard, context: nil))
+            let translated = await runOnce(id, .translate, Prompts.translate(Store.shared.settings.translateTo), message)
+            settle(id, translated ?? expanded(raw), raw: translated == nil) // failed: the speech as it was said
+            return
+        }
         if let snip = Snippets.shared.exactMatch(raw) { settle(id, snip); return }
         // Cleanup off or skipped, or no CLI found: the transcript as it is. Short clean dictations skip the AI.
         let s = Store.shared.settings
@@ -239,7 +290,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         jobs[i].stage = .cleaning
         let started = Date()
         do {
-            let cleaned = try await cli.run(userMessage(CleanupInput(transcript: raw, style: .standard, context: nil)), jobID: id)
+            let context = s.useContext ? jobs[i].context : nil // nil if its read hasn't landed: no waiting
+            let cleaned = try await cli.run(userMessage(CleanupInput(transcript: raw, style: jobs[i].target.style, context: context)), jobID: id)
             log(String(format: "cleanup (%@) %.2fs, %d -> %d chars", s.provider.rawValue,
                        Date().timeIntervalSince(started), raw.count, cleaned.count))
             settle(id, expanded(cleaned)) // ignored if a skip got there first
@@ -248,6 +300,23 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             log(String(format: "cleanup (%@) failed: %@ after %.1fs", s.provider.rawValue,
                        WarmCLI.kind(error), Date().timeIntervalSince(started)))
             settle(id, expanded(raw), raw: true)
+        }
+    }
+
+    /// One edit or translate run of the chosen provider's CLI, whether or not cleanup is on. nil when it
+    /// failed (logged) or the dictation was cancelled or skipped meanwhile.
+    @MainActor private func runOnce(_ id: UUID, _ action: Action, _ system: String, _ message: String) async -> String? {
+        let p = Store.shared.settings.provider, started = Date()
+        do {
+            let text = try await WarmCLI.runCold(p, cliConfig(p, systemPrompt: system), message: message)
+            log(String(format: "%@ (%@) %.2fs, %d chars", action.rawValue, p.rawValue, Date().timeIntervalSince(started), text.count))
+            return text
+        } catch {
+            if jobIndex(id) != nil {
+                log(String(format: "%@ (%@) failed: %@ after %.1fs", action.rawValue, p.rawValue,
+                           WarmCLI.kind(error), Date().timeIntervalSince(started)))
+            }
+            return nil
         }
     }
 
@@ -266,12 +335,19 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             ready = pasteQueue.cancel(id)
         }
+        let hook = Store.shared.settings.scriptHookPath ?? ""
         for (id, text) in ready {
             guard let job = waiting.removeValue(forKey: id) else { continue }
-            history.add(Item(text: text, raw: job.raw ?? text, date: Date()))
+            // The script hook starts now, alongside earlier pastes; the pastes stay in spoken order.
+            let hooked = Task { () async -> String in
+                guard !hook.isEmpty else { return text }
+                return await ScriptHook.run(hook, text)
+            }
             let previous = pasting
             pasting = Task { @MainActor in
+                let text = await hooked.value
                 await previous?.value
+                self.history.add(Item(text: text, raw: job.raw ?? text, date: Date()))
                 await self.paste(text, into: job.target)
             }
         }
@@ -279,11 +355,37 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Actions
 
-    /// What a shortcut does. Task 12 binds shortcuts to these; the dictation and AI actions are wired in Tasks 11-12.
+    /// What a shortcut does. Task 12 binds shortcuts to these and wires the dictation actions.
     func perform(_ action: Action) {
         switch action {
         case .pasteLast: pasteLast()
-        case .dictate, .dictateArabic, .edit, .translate: break
+        case .edit, .translate: startAIAction(action)
+        case .dictate, .dictateArabic: break
+        }
+    }
+
+    /// Edit and translate: a press starts recording (the instruction, or the speech to translate); a press
+    /// while recording stops it, as the dictation shortcut does. They need the chosen provider's CLI, and
+    /// an edit needs selected text, read before anything can move the focus. Without them: a beep.
+    func startAIAction(_ action: Action) {
+        if isRecording { finishRecording(); return }
+        let provider = Store.shared.settings.provider
+        guard WarmCLI.locate(provider.rawValue) != nil else {
+            log("\(action.rawValue): \(provider.rawValue) not found")
+            NSSound.beep()
+            return
+        }
+        guard action == .edit else { startRecording(arabic: arabicToggleOn, kind: .translate); return }
+        let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
+        Task { @MainActor in
+            guard let selected = await AXContext.selectedText(pid: pid) else {
+                log("edit: no selected text")
+                NSSound.beep()
+                return
+            }
+            guard !self.isRecording else { NSSound.beep(); return } // another shortcut started recording meanwhile
+            log("edit: \(selected.count) chars selected")
+            self.startRecording(arabic: self.arabicToggleOn, kind: .edit(selected: selected))
         }
     }
 
@@ -304,9 +406,15 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let prompt = Prompts.cleanupSystem(hints: WordDictionary.shared.promptHint() + Snippets.shared.promptHint())
         for (p, cli) in cleaners {
             guard s.cleanupEnabled, p == s.provider else { cli.refresh(nil); continue }
-            let (model, effort) = p == .claude ? (s.claudeModel, s.claudeEffort) : (s.codexModel, s.codexEffort)
-            cli.refresh(.init(model: ModelCatalog.resolve(p, model), effort: effort, systemPrompt: prompt))
+            cli.refresh(cliConfig(p, systemPrompt: prompt))
         }
+    }
+
+    /// The provider's model and effort from the settings, with `systemPrompt`.
+    func cliConfig(_ p: Provider, systemPrompt: String) -> WarmCLI.Config {
+        let s = Store.shared.settings
+        let (model, effort) = p == .claude ? (s.claudeModel, s.claudeEffort) : (s.codexModel, s.codexEffort)
+        return .init(model: ModelCatalog.resolve(p, model), effort: effort, systemPrompt: systemPrompt)
     }
 
     // MARK: Engines

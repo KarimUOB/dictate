@@ -140,18 +140,33 @@ final class WarmCLI: @unchecked Sendable {
     }
 
     /// One process for one message (edit and translate): `message` is all of its input, wrapped as a
-    /// stream-json user message when `args` ask for stream-json input. Same 20 s timeout.
+    /// stream-json user message when `args` ask for stream-json input. Same 20 s timeout. Cancelling the
+    /// calling task stops the process.
     static func runCold(_ exe: String, args: [String], message: String) async throws -> String {
         let streamJSON = zip(args, args.dropFirst()).contains { $0 == "--input-format" && $1 == "stream-json" }
-        return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<String, Error>) in
-            guard let payload = streamJSON ? userLine(message) : Data(message.utf8) else {
-                cont.resume(throwing: Failure.cannotWrite); return
+        guard let payload = streamJSON ? userLine(message) : Data(message.utf8) else { throw Failure.cannotWrite }
+        let proc = try Proc(exe, args)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (cont: CheckedContinuation<String, Error>) in
+                proc.converse(payload, closeInput: true) { cont.resume(with: $0) }
             }
-            do {
-                try Proc(exe, args).converse(payload, closeInput: true) { cont.resume(with: $0) }
-            } catch {
-                cont.resume(throwing: error)
-            }
+        } onCancel: {
+            proc.stop(.cancelled)
+        }
+    }
+
+    /// `runCold` with the provider's CLI and `config`, whether or not cleanup is on. Codex has no system
+    /// prompt, so the prompt goes first in its input, as in `run`.
+    static func runCold(_ provider: Provider, _ config: Config, message: String) async throws -> String {
+        guard let exe = locate(provider.rawValue) else { throw Failure.notInstalled }
+        return try await runCold(exe, args: args(provider, config),
+                                 message: provider == .codex ? config.systemPrompt + "\n\n" + message : message)
+    }
+
+    static func args(_ provider: Provider, _ c: Config) -> [String] {
+        switch provider {
+        case .claude: return CLIInvocation.claude(model: c.model, effort: c.effort, systemPrompt: c.systemPrompt)
+        case .codex: return CLIInvocation.codex(model: c.model, effort: c.effort)
         }
     }
 
@@ -159,10 +174,7 @@ final class WarmCLI: @unchecked Sendable {
 
     private func start(_ c: Config) throws -> Proc {
         guard let exe = Self.locate(provider.rawValue) else { throw Failure.notInstalled }
-        switch provider {
-        case .claude: return try Proc(exe, CLIInvocation.claude(model: c.model, effort: c.effort, systemPrompt: c.systemPrompt))
-        case .codex: return try Proc(exe, CLIInvocation.codex(model: c.model, effort: c.effort))
-        }
+        return try Proc(exe, Self.args(provider, c))
     }
 
     /// Not installed: nothing to warm and nothing to log (cleanup then behaves as off).
