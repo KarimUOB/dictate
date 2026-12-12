@@ -3,39 +3,41 @@ import Speech
 
 // MARK: - Apple on-device transcription (SpeechAnalyzer, macOS 26+)
 
-enum AppleSpeech {
-    static func transcriber() async -> SpeechTranscriber {
-        let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale.current) ?? Locale(identifier: "en-US")
-        return SpeechTranscriber(locale: locale, preset: .transcription)
-    }
+final class AppleSpeech: Transcriber {
+    private struct Setup { let locale: Locale; let format: AVAudioFormat }
+    private let lock = NSLock()
+    private var setup: Setup?
 
-    /// Download the speech model once if macOS doesn't have it yet.
-    static func ensureModel(_ t: SpeechTranscriber) async throws {
+    var isReady: Bool { lock.withLock { setup != nil } }
+
+    /// Picks the locale and audio format once, and downloads the speech model if macOS doesn't have it yet.
+    func prepare() async throws {
+        if isReady { return }
+        let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale.current) ?? Locale(identifier: "en-US")
+        let t = Self.module(locale)
         if let req = try await AssetInventory.assetInstallationRequest(supporting: [t]) {
             log("downloading Apple speech model…")
             try await req.downloadAndInstall()
             log("Apple speech model installed")
         }
+        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [t]) else {
+            throw TranscriberError.noAudioFormat
+        }
+        lock.withLock { setup = Setup(locale: locale, format: format) }
     }
 
-    static func prewarm() { Task { try? await ensureModel(await transcriber()) } }
-
-    static func transcribe(_ samples: [Float]) async throws -> String {
-        let t = await transcriber()
-        try await ensureModel(t)
-        guard let fmt = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [t]) else {
-            throw DictateError(description: "Apple speech: no audio format")
-        }
+    func transcribe(_ samples: [Float]) async throws -> String {
+        guard let setup = lock.withLock({ self.setup }) else { throw TranscriberError.notReady }
+        // A fresh module per dictation: a module can join only one analyzer, and reusing one crashes Speech.
+        let t = Self.module(setup.locale)
+        let fmt = setup.format
         // Our recording is 16 kHz mono Float32; convert to whatever the model wants.
-        let src = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
-        let inBuf = AVAudioPCMBuffer(pcmFormat: src, frameCapacity: AVAudioFrameCount(samples.count))!
-        inBuf.frameLength = inBuf.frameCapacity
-        samples.withUnsafeBufferPointer { inBuf.floatChannelData![0].update(from: $0.baseAddress!, count: samples.count) }
+        let inBuf = AVAudioPCMBuffer.mono16k(samples)
         var buf = inBuf
-        if fmt != src {
-            guard let conv = AVAudioConverter(from: src, to: fmt),
+        if fmt != inBuf.format {
+            guard let conv = AVAudioConverter(from: inBuf.format, to: fmt),
                   let out = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: AVAudioFrameCount(Double(samples.count) * fmt.sampleRate / 16000) + 64)
-            else { throw DictateError(description: "Apple speech: cannot convert audio") }
+            else { throw TranscriberError.cannotConvertAudio }
             var fed = false; var err: NSError?
             conv.convert(to: out, error: &err) { _, status in
                 if fed { status.pointee = .endOfStream; return nil }
@@ -51,5 +53,9 @@ enum AppleSpeech {
         try await analyzer.start(inputSequence: stream)
         try await analyzer.finalizeAndFinishThroughEndOfInput()
         return try await collect.value.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func module(_ locale: Locale) -> SpeechTranscriber {
+        SpeechTranscriber(locale: locale, preset: .transcription)
     }
 }

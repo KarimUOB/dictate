@@ -4,7 +4,7 @@
 //   hold       -> record while held; release -> stop, transcribe, clean up, paste (+ Enter)
 //   tap during cleanup -> skip cleanup, paste the raw transcript now
 //   Esc while active   -> cancel
-// Transcription: Apple's on-device SpeechAnalyzer.
+// Transcription: Parakeet (FluidAudio) by default, Apple's on-device SpeechAnalyzer when Parakeet isn't ready.
 // Cleanup: a pre-warmed `claude -p` Haiku on the Claude subscription; if it fails, the raw transcript is pasted.
 // Auto-send (Enter after pasting): decided at recording start from the app rules and web addresses in settings.json.
 
@@ -23,6 +23,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let claude = WarmClaude()
     let recorder = Recorder()
     let history = History()
+    let apple = AppleSpeech()
+    lazy var parakeet = ParakeetEngine(model: Store.shared.settings.parakeetModel) // lazy: Store loads at launch
     var statusItem: NSStatusItem!
     var tap: CFMachPort?
     var dictWindow: NSWindow?
@@ -58,7 +60,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         if !AXIsProcessTrustedWithOptions(opts) { log("accessibility not yet granted") }
         claude.prewarm()
-        AppleSpeech.prewarm()
+        prepareEngines()
         dictWatch = WordDictionary.shared.$entries.dropFirst().debounce(for: .seconds(1.5), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.claude.refresh() }
         snipWatch = Snippets.shared.$items.dropFirst().debounce(for: .seconds(1.5), scheduler: RunLoop.main)
@@ -104,12 +106,19 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let gen = generation
         NSSound(named: "Pop")?.play()
         guard samples.count > 16000 / 4 else { phase = .idle; return } // under 0.25s: ignore
+        if Store.shared.settings.keepRecordingsForAB { saveRecordingForAB(samples) }
+        guard let (engine, transcriber) = pickEngine() else {
+            log("no engine ready")
+            phase = .idle
+            NSSound.beep()
+            return
+        }
         phase = .transcribing
         job = Task { @MainActor in
             do {
                 let t0 = Date()
-                let raw = try await AppleSpeech.transcribe(samples)
-                log(String(format: "transcribe (apple) %.2fs for %.1fs audio", Date().timeIntervalSince(t0), Double(samples.count) / 16000))
+                let raw = try await transcriber.transcribe(samples)
+                log(String(format: "transcribe (%@) %.2fs for %.1fs audio", engine.rawValue, Date().timeIntervalSince(t0), Double(samples.count) / 16000))
                 guard gen == generation else { return }
                 guard !raw.isEmpty else { phase = .idle; return }
                 var text = raw
@@ -135,11 +144,47 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 phase = .idle
                 Output.paste(text, thenEnter: pressEnterAfterPaste())
             } catch {
-                log("transcribe failed: \(error)")
+                log("transcribe failed (\(engine.rawValue)): \(errorKind(error))")
                 guard gen == generation else { return }
                 phase = .idle
                 NSSound.beep()
             }
         }
+    }
+
+    // MARK: Engines
+
+    /// Sets up Apple's transcriber (the fallback) and, when it is the chosen engine, Parakeet.
+    func prepareEngines() {
+        prepareWithRetry("apple") { [apple] in try await apple.prepare() }
+        if Store.shared.settings.engine == .parakeet {
+            prepareWithRetry("parakeet (\(parakeet.model))") { [parakeet] in try await parakeet.prepare { _ in } }
+        }
+    }
+
+    /// Runs `prepare`; on failure logs the error kind and tries again after 60 s, then after 5 minutes.
+    private func prepareWithRetry(_ name: String, _ prepare: @escaping () async throws -> Void) {
+        Task {
+            for delay in [0, 60, 300] {
+                try? await Task.sleep(for: .seconds(delay))
+                let t0 = Date()
+                do {
+                    try await prepare()
+                    log(String(format: "%@ ready %.1fs", name, Date().timeIntervalSince(t0)))
+                    return
+                } catch {
+                    log("\(name) prepare failed: \(errorKind(error))")
+                }
+            }
+        }
+    }
+
+    /// The engine for this dictation: the chosen one if ready, else the other (logged), else nil.
+    func pickEngine() -> (Engine, Transcriber)? {
+        let preferred = Store.shared.settings.engine
+        guard let engine = EngineSelector.choose(preferred: preferred, parakeetReady: parakeet.isReady, appleReady: apple.isReady)
+        else { return nil }
+        if engine != preferred { log("fallback \(engine.rawValue)") }
+        return (engine, engine == .parakeet ? parakeet : apple)
     }
 }

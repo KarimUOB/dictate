@@ -61,3 +61,36 @@ final class Recorder {
         return s
     }
 }
+
+extension AVAudioPCMBuffer {
+    /// A recording (16 kHz mono Float32 samples) as a buffer in that format.
+    static func mono16k(_ samples: [Float]) -> AVAudioPCMBuffer {
+        let fmt = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
+        let buf = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: AVAudioFrameCount(samples.count))!
+        buf.frameLength = buf.frameCapacity
+        samples.withUnsafeBufferPointer { buf.floatChannelData![0].update(from: $0.baseAddress!, count: samples.count) }
+        return buf
+    }
+}
+
+/// Saves a recording as a 16 kHz mono 16-bit WAV in recordings/, for the A/B harness (`Dictate --ab`).
+/// Opt-in through `keepRecordingsForAB`.
+func saveRecordingForAB(_ samples: [Float]) {
+    let date = Date()
+    DispatchQueue.global(qos: .utility).async {
+        do {
+            let dir = appSupport.appendingPathComponent("recordings", isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.dateFormat = "yyyy-MM-dd-HHmmss-SSS"
+            let wav: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1,
+                                      AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false]
+            let file = try AVAudioFile(forWriting: dir.appendingPathComponent(f.string(from: date) + ".wav"), settings: wav,
+                                       commonFormat: .pcmFormatFloat32, interleaved: false)
+            try file.write(from: .mono16k(samples))
+        } catch {
+            log("recording save failed: \(errorKind(error))")
+        }
+    }
+}

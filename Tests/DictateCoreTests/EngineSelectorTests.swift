@@ -1,0 +1,21 @@
+import DictateCore
+import Testing
+
+@Suite struct EngineSelectorTests {
+    @Test func prefersParakeetWhenReady() {
+        #expect(EngineSelector.choose(preferred: .parakeet, parakeetReady: true, appleReady: true) == .parakeet)
+    }
+
+    @Test func fallsBackToAppleWhenParakeetMissing() {
+        #expect(EngineSelector.choose(preferred: .parakeet, parakeetReady: false, appleReady: true) == .apple)
+    }
+
+    @Test func appleChosenExplicitly() {
+        #expect(EngineSelector.choose(preferred: .apple, parakeetReady: true, appleReady: true) == .apple)
+    }
+
+    @Test func nilWhenNothingReady() {
+        #expect(EngineSelector.choose(preferred: .parakeet, parakeetReady: false, appleReady: false) == nil)
+        #expect(EngineSelector.choose(preferred: .apple, parakeetReady: false, appleReady: false) == nil)
+    }
+}
