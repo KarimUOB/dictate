@@ -1,4 +1,5 @@
 import SwiftUI
+import DictateCore
 
 // MARK: - Settings views (dictionary, snippets, add word)
 
