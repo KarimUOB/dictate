@@ -32,6 +32,8 @@ extension App {
 
     /// Returns true to swallow the event.
     func handle(_ type: CGEventType, _ e: CGEvent) -> Bool {
+        // Our own Cmd+V and Return: during an fn press they would count as fn used as a modifier.
+        if e.getIntegerValueField(.eventSourceUnixProcessID) == Int64(getpid()) { return false }
         switch type {
         case .otherMouseDown, .otherMouseUp:
             guard e.getIntegerValueField(.mouseEventButtonNumber) == kMouse4 else { return false }

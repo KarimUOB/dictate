@@ -40,4 +40,12 @@ import Testing
         #expect(EngineSelector.chooseForLanguage(arabic: false, arabicReady: false, base: .apple) == .base(.apple))
         #expect(EngineSelector.chooseForLanguage(arabic: false, arabicReady: true, base: nil) == EngineChoice.none)
     }
+
+    @Test func transcribeDeadlineIsTwentySecondsOrThreeTimesTheAudio() {
+        #expect(transcribeDeadline(audioSeconds: 0) == 20)
+        #expect(transcribeDeadline(audioSeconds: 5) == 20)
+        #expect(transcribeDeadline(audioSeconds: 20.0 / 3) == 20)
+        #expect(transcribeDeadline(audioSeconds: 10) == 30)
+        #expect(transcribeDeadline(audioSeconds: 60) == 180)
+    }
 }

@@ -18,3 +18,7 @@ public enum EngineSelector {
         return base.map { .base($0) } ?? .none
     }
 }
+
+/// How long a dictation may spend transcribing before it is dropped: 20 s, or 3 × the audio length if
+/// longer. A transcriber that never returns would otherwise hold every later paste behind it.
+public func transcribeDeadline(audioSeconds: Double) -> Double { max(20, 3 * audioSeconds) }

@@ -182,6 +182,13 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if boostRetry { refreshBoosting() }
         jobs[i].stage = .transcribing
         jobs[i].task = Task { @MainActor in await self.process(job.id, samples, engine, transcriber) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + transcribeDeadline(audioSeconds: Double(samples.count) / 16000)) {
+            guard let i = self.jobIndex(job.id), self.jobs[i].stage == .transcribing else { return }
+            log("transcribe timeout")
+            NSSound.beep()
+            self.jobs[i].task?.cancel()
+            self.settle(job.id, nil) // a late transcript finds the job gone and is ignored
+        }
     }
 
     /// Transcribes and cleans up one dictation, then settles it. Stops quietly once it is cancelled.
