@@ -1,7 +1,7 @@
 import Foundation
 
 /// A dictionary word: the spelling to use, and what it may be heard as. JSON: `{term, aliases}`.
-public struct DictEntry: Codable, Identifiable, Equatable {
+public struct DictEntry: Codable, Identifiable, Equatable, Sendable {
     public var id = UUID()
     public var term: String
     public var aliases: [String]
@@ -15,7 +15,7 @@ public struct DictEntry: Codable, Identifiable, Equatable {
 }
 
 /// Say a trigger phrase, get saved text. JSON: `{trigger, text}`.
-public struct Snippet: Codable, Identifiable, Equatable {
+public struct Snippet: Codable, Identifiable, Equatable, Sendable {
     public var id = UUID()
     public var trigger: String
     public var text: String

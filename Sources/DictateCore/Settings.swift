@@ -1,0 +1,121 @@
+import Foundation
+
+public enum TapWhileProcessing: String, Codable, Sendable { case skipCleanup, newRecording }
+public enum Engine: String, Codable, Sendable { case parakeet, apple }
+public enum Provider: String, Codable, Sendable { case claude, codex }
+public enum Effort: String, Codable, Sendable { case low, medium, high }
+public enum Style: String, Codable, Sendable { case standard, casual, formal, code }
+/// `auto` = the notch if the screen has one, else the top.
+public enum PillPosition: String, Codable, Sendable { case auto, top, bottom }
+public enum Action: String, Codable, Sendable { case dictate, dictateArabic, edit, translate, pasteLast }
+/// `mouse(button:)` is the 0-based button number, so 3 = mouse 4.
+public enum Trigger: Codable, Equatable, Sendable { case fn, key(code: Int, modifiers: UInt64), mouse(button: Int) }
+public enum PressMode: String, Codable, Sendable { case tap, hold, both }
+
+public struct ShortcutBinding: Codable, Equatable, Sendable {
+    public var trigger: Trigger
+    public var action: Action
+    public var mode: PressMode
+    public init(trigger: Trigger, action: Action, mode: PressMode) {
+        self.trigger = trigger; self.action = action; self.mode = mode
+    }
+}
+
+public struct AppRule: Codable, Equatable, Sendable {
+    public var bundleID: String
+    public var name: String
+    public var autoSend: Bool
+    public var style: Style
+    public init(bundleID: String, name: String, autoSend: Bool, style: Style) {
+        self.bundleID = bundleID; self.name = name; self.autoSend = autoSend; self.style = style
+    }
+}
+
+/// Everything in settings.json. The defaults are the values written here.
+public struct Settings: Codable, Equatable, Sendable {
+    public var shortcuts: [ShortcutBinding] = [.init(trigger: .fn, action: .dictate, mode: .both),
+                                               .init(trigger: .mouse(button: 3), action: .dictate, mode: .both)]
+    public var tapWhileProcessing = TapWhileProcessing.skipCleanup
+    public var engine = Engine.parakeet
+    public var parakeetModel = "tdt-v2"
+    public var arabicEnabled = false
+    public var cleanupEnabled = false
+    public var provider = Provider.claude
+    public var claudeModel = "claude-haiku-5-5"
+    public var codexModel = "" // "" = the recommended model
+    public var claudeEffort = Effort.low
+    public var codexEffort = Effort.low
+    public var skipShortDictations = true
+    public var appRules: [AppRule] = []
+    public var autoSendURLs: [String] = [] // "host:port", e.g. "localhost:3773"
+    public var useContext = true
+    public var translateTo = "English"
+    public var muteWhileRecording = true
+    public var boostQuietSpeech = true
+    public var typingFallback = true
+    public var showStats = true
+    public var scriptHookPath: String? = nil
+    public var micDeviceUID: String? = nil
+    public var sounds = true
+    public var pillPosition = PillPosition.auto
+    public var launchAtLogin = false
+    public var autoInstallUpdates = false
+    public var keepRecordingsForAB = false
+    public var onboardingDone = false
+}
+
+public extension Settings {
+    static let defaults = Settings()
+
+    /// Each key is read on its own: a missing or unreadable one keeps its default, so files from
+    /// older and newer versions still load. A new field must get a line here.
+    init(from decoder: Decoder) throws {
+        self.init()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func read<T: Decodable>(_ key: CodingKeys, _ value: inout T) {
+            if let v = try? c.decodeIfPresent(T.self, forKey: key) { value = v }
+        }
+        read(.shortcuts, &shortcuts)
+        read(.tapWhileProcessing, &tapWhileProcessing)
+        read(.engine, &engine)
+        read(.parakeetModel, &parakeetModel)
+        read(.arabicEnabled, &arabicEnabled)
+        read(.cleanupEnabled, &cleanupEnabled)
+        read(.provider, &provider)
+        read(.claudeModel, &claudeModel)
+        read(.codexModel, &codexModel)
+        read(.claudeEffort, &claudeEffort)
+        read(.codexEffort, &codexEffort)
+        read(.skipShortDictations, &skipShortDictations)
+        read(.appRules, &appRules)
+        read(.autoSendURLs, &autoSendURLs)
+        read(.useContext, &useContext)
+        read(.translateTo, &translateTo)
+        read(.muteWhileRecording, &muteWhileRecording)
+        read(.boostQuietSpeech, &boostQuietSpeech)
+        read(.typingFallback, &typingFallback)
+        read(.showStats, &showStats)
+        read(.scriptHookPath, &scriptHookPath)
+        read(.micDeviceUID, &micDeviceUID)
+        read(.sounds, &sounds)
+        read(.pillPosition, &pillPosition)
+        read(.launchAtLogin, &launchAtLogin)
+        read(.autoInstallUpdates, &autoInstallUpdates)
+        read(.keepRecordingsForAB, &keepRecordingsForAB)
+        read(.onboardingDone, &onboardingDone)
+    }
+
+    /// First run with no settings.json. New users get the defaults. Existing users keep today's
+    /// behaviour (cleanup on, Enter after pasting into T3) unless they had turned it off, and skip setup.
+    static func migrated(existingUser: Bool, oldCleanup: Bool?, oldAutoSend: Bool?, t3Port: Int) -> Settings {
+        var s = Settings()
+        guard existingUser else { return s }
+        s.cleanupEnabled = oldCleanup ?? true
+        if oldAutoSend ?? true {
+            s.appRules = [AppRule(bundleID: "com.t3tools.t3code", name: "T3 Code", autoSend: true, style: .standard)]
+            s.autoSendURLs = ["localhost:\(t3Port)"]
+        }
+        s.onboardingDone = true
+        return s
+    }
+}

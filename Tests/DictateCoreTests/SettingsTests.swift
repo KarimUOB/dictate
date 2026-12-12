@@ -1,0 +1,86 @@
+import DictateCore
+import Foundation
+import Testing
+
+@Suite struct SettingsTests {
+    private func decode(_ json: String) throws -> Settings {
+        try JSONDecoder().decode(Settings.self, from: Data(json.utf8))
+    }
+
+    @Test func decodingEmptyObjectGivesDefaults() throws {
+        #expect(try decode("{}") == .defaults)
+    }
+
+    @Test func unknownKeysIgnored() throws {
+        var want = Settings.defaults
+        want.cleanupEnabled = true
+        #expect(try decode(#"{"cleanupEnabled":true,"someFutureKey":[1,2,{"a":null}]}"#) == want)
+    }
+
+    @Test func unreadableValueKeepsOnlyThatDefault() throws {
+        let s = try decode(#"{"engine":"whisper","shortcuts":[{"trigger":{"fn":{}},"action":"future","mode":"tap"}],"sounds":false}"#)
+        #expect(s.engine == .parakeet)
+        #expect(s.shortcuts == Settings.defaults.shortcuts)
+        #expect(s.sounds == false)
+    }
+
+    @Test func roundTripKeepsEveryField() throws {
+        var s = Settings.defaults
+        s.shortcuts = [.init(trigger: .key(code: 49, modifiers: 1 << 20), action: .translate, mode: .hold),
+                       .init(trigger: .fn, action: .edit, mode: .tap),
+                       .init(trigger: .mouse(button: 4), action: .pasteLast, mode: .both)]
+        s.tapWhileProcessing = .newRecording
+        s.engine = .apple
+        s.parakeetModel = "v3"
+        s.arabicEnabled = true
+        s.cleanupEnabled = true
+        s.provider = .codex
+        s.claudeModel = "claude-x"
+        s.codexModel = "codex-x"
+        s.claudeEffort = .high
+        s.codexEffort = .medium
+        s.skipShortDictations = false
+        s.appRules = [AppRule(bundleID: "com.example", name: "Example", autoSend: false, style: .code)]
+        s.autoSendURLs = ["localhost:3000"]
+        s.useContext = false
+        s.translateTo = "French"
+        s.muteWhileRecording = false
+        s.boostQuietSpeech = false
+        s.typingFallback = false
+        s.showStats = false
+        s.scriptHookPath = "/tmp/hook.sh"
+        s.micDeviceUID = "mic-1"
+        s.sounds = false
+        s.pillPosition = .bottom
+        s.launchAtLogin = true
+        s.autoInstallUpdates = true
+        s.keepRecordingsForAB = true
+        s.onboardingDone = true
+        // Every field must differ from its default, or a key that init(from:) forgets to read goes unnoticed.
+        for (a, b) in zip(Mirror(reflecting: s).children, Mirror(reflecting: Settings.defaults).children) {
+            #expect(String(describing: a.value) != String(describing: b.value), "set \(a.label ?? "?") above")
+        }
+        #expect(try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(s)) == s)
+    }
+
+    @Test func newUserGetsDefaults() {
+        #expect(Settings.migrated(existingUser: false, oldCleanup: nil, oldAutoSend: nil, t3Port: 3773) == .defaults)
+    }
+
+    @Test func existingUserKeepsCleanupAndT3AutoSend() {
+        let s = Settings.migrated(existingUser: true, oldCleanup: nil, oldAutoSend: nil, t3Port: 3773)
+        #expect(s.cleanupEnabled == true)
+        #expect(s.appRules == [AppRule(bundleID: "com.t3tools.t3code", name: "T3 Code", autoSend: true, style: .standard)])
+        #expect(s.autoSendURLs == ["localhost:3773"])
+        #expect(s.onboardingDone == true)
+        #expect(Settings.migrated(existingUser: true, oldCleanup: true, oldAutoSend: true, t3Port: 4100).autoSendURLs == ["localhost:4100"])
+    }
+
+    @Test func existingUserWhoTurnedThingsOff() {
+        let s = Settings.migrated(existingUser: true, oldCleanup: false, oldAutoSend: false, t3Port: 3773)
+        #expect(s.cleanupEnabled == false)
+        #expect(s.appRules.isEmpty)
+        #expect(s.autoSendURLs.isEmpty)
+        #expect(s.onboardingDone == true)
+    }
+}

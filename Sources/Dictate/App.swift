@@ -11,6 +11,7 @@ import AVFoundation
 import AppKit
 import ApplicationServices
 import Combine
+import DictateCore
 
 // MARK: - App
 
@@ -39,21 +40,25 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var skipCleanup = false
     var generation = 0
 
+    /// Until Task 4's rule-based auto-send: on = the T3 entries migration writes (app rule + its localhost tab), off = none.
     var autoSend: Bool {
-        get { UserDefaults.standard.object(forKey: "autoSend") as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: "autoSend") }
+        get { Store.shared.settings.appRules.contains { $0.autoSend } || !Store.shared.settings.autoSendURLs.isEmpty }
+        set {
+            let t3 = Settings.migrated(existingUser: true, oldCleanup: nil, oldAutoSend: newValue, t3Port: t3Port())
+            var s = Store.shared.settings
+            s.appRules = t3.appRules
+            s.autoSendURLs = t3.autoSendURLs
+            Store.shared.settings = s
+        }
     }
     var useT3Transcription: Bool {
         get { UserDefaults.standard.bool(forKey: "useT3Transcription") }
         set { UserDefaults.standard.set(newValue, forKey: "useT3Transcription") }
     }
-    var cleanupOn: Bool {
-        get { UserDefaults.standard.object(forKey: "cleanup") as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: "cleanup") }
-    }
 
     func applicationDidFinishLaunching(_ n: Notification) {
         try? FileManager.default.createDirectory(at: appSupport, withIntermediateDirectories: true)
+        _ = Store.shared // load settings.json, or migrate on first run
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let menu = NSMenu(); menu.delegate = self; statusItem.menu = menu
         updateIcon()
@@ -121,7 +126,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     Output.paste(snip, thenEnter: autoSend && isT3Frontmost())
                     return
                 }
-                if cleanupOn && !skipCleanup {
+                if Store.shared.settings.cleanupEnabled && !skipCleanup {
                     phase = .cleaning
                     let started = Date()
                     let t = Task { () throws -> String in
