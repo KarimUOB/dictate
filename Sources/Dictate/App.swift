@@ -60,7 +60,7 @@ struct Job {
     var liveText = ""   // the live words so far, for the pill
 }
 
-@MainActor final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
+@MainActor final class App: NSObject, NSApplicationDelegate {
     let cleaners: [Provider: WarmCLI] = [.claude: WarmCLI(.claude), .codex: WarmCLI(.codex)]
     let recorder = Recorder()
     let history = History()
@@ -73,7 +73,8 @@ struct Job {
     var arabicPrep: Task<Void, Never>? // its setup and retries; a new setup replaces them
     let setup = SetupStatus()
     var statusItem: NSStatusItem!
-    var tap: CFMachPort?
+    let panel = MenuPanel() // the icon's popover
+    var tap: CFMachPort? { didSet { panel.hotkeyOn = tap != nil } }
     var settingsWindow: NSWindow?
     var onboardingWindow: NSWindow? // first-launch setup
     let settingsNav = SettingsNavigation()
@@ -122,7 +123,8 @@ struct Job {
         }
         installMainMenu()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        let menu = NSMenu(); menu.delegate = self; statusItem.menu = menu
+        statusItem.button?.target = self
+        statusItem.button?.action = #selector(togglePanel)
         updateIcon()
         recorder.onLevel = { [weak self] l in self?.pill.level(l) }
         pill.onCancel = { [weak self] in self?.cancelShown() }
@@ -184,7 +186,7 @@ struct Job {
 
     // MARK: Flow
 
-    /// The Arabic toggle (Settings and the menu): dictations started by `.dictate` are in Arabic while it is on.
+    /// The Arabic toggle (Settings and the panel): dictations started by `.dictate` are in Arabic while it is on.
     var arabicToggleOn: Bool { let s = Store.shared.settings; return s.arabicEnabled && s.arabicActive }
 
     /// `arabic`: the dictation is in Arabic (`arabicToggleOn` for `.dictate`; `.dictateArabic` always).
@@ -493,6 +495,7 @@ struct Job {
         pasting = Task { @MainActor in
             await previous?.value
             guard let text = self.history.items.first?.text else { Sounds.beep(); return }
+            await self.closePanelBeforePaste()
             await Paster.paste(text, enter: false, typingFallback: Store.shared.settings.typingFallback)
         }
     }
