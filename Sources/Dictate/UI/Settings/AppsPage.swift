@@ -7,8 +7,8 @@ struct AppsPage: View {
     @State private var newURL = ""
 
     var body: some View {
-        Form {
-            Section {
+        CardPage {
+            CardSection("Apps", footer: "Auto-send presses Enter after pasting in that app. Style sets how cleanup writes there.") {
                 if store.settings.appRules.isEmpty {
                     Text("No apps yet").foregroundStyle(.secondary)
                 } else {
@@ -26,15 +26,13 @@ struct AppsPage: View {
                         Text(rule.name)
                         Spacer()
                         Toggle("Auto-send", isOn: Binding(get: { rule.autoSend }, set: { v in update(rule) { $0.autoSend = v } }))
-                            .labelsHidden().frame(width: 80)
+                            .labelsHidden().controlSize(.small).frame(width: 80)
                         Picker("Style", selection: Binding(get: { rule.style }, set: { v in update(rule) { $0.style = v } })) {
                             ForEach(Style.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                         }
                         .labelsHidden().frame(width: 120)
-                        Button { store.settings.appRules.removeAll { $0.bundleID == rule.bundleID } } label: {
-                            Image(systemName: "minus.circle")
-                        }
-                        .buttonStyle(.borderless).help("Remove").frame(width: 20)
+                        Button("Remove", systemImage: "minus.circle") { store.settings.appRules.removeAll { $0.bundleID == rule.bundleID } }
+                            .labelStyle(.iconOnly).buttonStyle(.borderless).help("Remove").frame(width: 20)
                     }
                 }
                 HStack {
@@ -46,31 +44,23 @@ struct AppsPage: View {
                     }
                     .fixedSize()
                 }
-            } header: {
-                Text("Apps")
-            } footer: {
-                Note("Auto-send presses Enter after pasting in that app. Style sets how cleanup writes there.")
             }
-            Section {
+            CardSection("Auto-Send Web Addresses",
+                        footer: "In Safari, Chrome, Brave and Arc, Enter is pressed after pasting when the tab is on one of these addresses (host, or host:port).") {
                 ForEach(store.settings.autoSendURLs, id: \.self) { url in
                     HStack {
                         Text(url)
                         Spacer()
-                        Button { store.settings.autoSendURLs.removeAll { $0 == url } } label: { Image(systemName: "minus.circle") }
-                            .buttonStyle(.borderless).help("Remove")
+                        Button("Remove", systemImage: "minus.circle") { store.settings.autoSendURLs.removeAll { $0 == url } }
+                            .labelStyle(.iconOnly).buttonStyle(.borderless).help("Remove")
                     }
                 }
                 HStack {
                     TextField("Web address", text: $newURL, prompt: Text("localhost:8080")).labelsHidden().onSubmit(addURL)
                     Button("Add", action: addURL).disabled(newURL.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
-            } header: {
-                Text("Auto-Send Web Addresses")
-            } footer: {
-                Note("In Safari, Chrome, Brave and Arc, Enter is pressed after pasting when the tab is on one of these addresses (host, or host:port).")
             }
         }
-        .formStyle(.grouped)
     }
 
     private func update(_ rule: AppRule, _ change: (inout AppRule) -> Void) {

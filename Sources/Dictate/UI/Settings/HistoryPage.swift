@@ -19,61 +19,69 @@ struct HistoryPage: View {
     }
 
     var body: some View {
-        Form {
+        CardPage {
             if store.settings.showStats {
                 // Dictations only: an edit's text is the edited selection, a translation's and a re-clean's
                 // are another version of words already spoken.
                 let counted = history.items.filter { $0.kind == .dictation }
                 let s = Stats.compute(items: counted.map { ($0.text, $0.duration) })
-                Section {
+                CardSection(footer: "Over the last \(counted.count) dictations, against typing at 40 words per minute.") {
                     HStack {
                         stat(s.words.formatted(), "Words")
                         stat("\(s.wpm)", "Words per Minute")
                         stat(s.minutesSaved.formatted(), "Minutes Saved")
                     }
-                } footer: {
-                    Note("Over the last \(counted.count) dictations, against typing at 40 words per minute.")
                 }
             }
-            Section("Dictations") {
+            CardSection("Dictations") {
                 TextField("Search", text: $query, prompt: Text("Search")).labelsHidden()
-                if shown.isEmpty {
+                let items = shown
+                if items.isEmpty {
                     Text(history.items.isEmpty ? "No dictations yet" : "No matches").foregroundStyle(.secondary)
-                }
-                ForEach(shown) { item in
-                    HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(item.text).lineLimit(4).textSelection(.enabled)
-                            HStack(spacing: 6) {
-                                Text(item.date.formatted(date: .abbreviated, time: .shortened))
-                                if item.kind != .dictation { Text("· " + (item.kind == .reclean ? "Re-cleaned" : item.kind.rawValue.capitalized)) }
-                                if cleaning.contains(item.date) { ProgressView().controlSize(.mini); Text("Cleaning…") }
-                                if failed.contains(item.date) { Text("· Cleanup failed").foregroundStyle(.red) }
-                            }
-                            .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        ForEach(items) { item in
+                            if item.id != items.first?.id { Divider() }
+                            row(item)
                         }
-                        Spacer()
-                        Menu { actions(item) } label: { Image(systemName: "ellipsis.circle") }
-                            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     }
-                    .contextMenu { actions(item) }
                 }
             }
-            Section {
-                Toggle("Show stats", isOn: $store.settings.showStats)
+            CardSection {
+                ToggleRow(symbol: "chart.bar", title: "Show stats", isOn: $store.settings.showStats)
                 HStack {
                     Spacer()
                     Button("Clear History…", role: .destructive) { confirmClear = true }.disabled(history.items.isEmpty)
                 }
             }
         }
-        .formStyle(.grouped)
         .sheet(item: $addWordFor) { item in
             AddWordView(transcript: item.raw == item.text ? item.text : item.raw) { addWordFor = nil }
         }
         .confirmationDialog("Clear all \(history.items.count) items from the history?", isPresented: $confirmClear) {
             Button("Clear History", role: .destructive) { history.clear() }
         }
+    }
+
+    private func row(_ item: Item) -> some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.text).lineLimit(4).textSelection(.enabled)
+                HStack(spacing: 6) {
+                    Text(item.date.formatted(date: .abbreviated, time: .shortened))
+                    if item.kind != .dictation { Text("· " + (item.kind == .reclean ? "Re-cleaned" : item.kind.rawValue.capitalized)) }
+                    if cleaning.contains(item.date) { ProgressView().controlSize(.mini); Text("Cleaning…") }
+                    if failed.contains(item.date) { Text("· Cleanup failed").foregroundStyle(.red) }
+                }
+                .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Menu { actions(item) } label: { Image(systemName: "ellipsis.circle") }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("Actions")
+        }
+        .contentShape(Rectangle())
+        .contextMenu { actions(item) }
     }
 
     private func stat(_ value: String, _ label: String) -> some View {

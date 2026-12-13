@@ -10,17 +10,18 @@ struct ShortcutsPage: View {
     private var shortcuts: [ShortcutBinding] { store.settings.shortcuts }
 
     var body: some View {
-        Form {
+        CardPage {
             if !shortcuts.contains(where: { $0.action == .dictate }) {
-                Section {
+                CardSection {
                     Label("No shortcut starts a dictation. Add one below.", systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                 }
             }
-            Section {
+            CardSection("Shortcuts", footer: "Click a shortcut to record another. Tap: press once to start, again to stop. Hold: record while held. Tap or hold: either.") {
                 if shortcuts.isEmpty { Text("No shortcuts").foregroundStyle(.secondary) }
                 ForEach(shortcuts, id: \.trigger) { b in
                     HStack {
+                        IconTile(symbol: "command")
                         ShortcutRecorder(trigger: Binding(get: { b.trigger }, set: { if let t = $0 { setTrigger(t, of: b) } }))
                         Spacer()
                         Picker("Action", selection: Binding(get: { b.action }, set: { a in update(b) { $0.action = a } })) {
@@ -31,19 +32,21 @@ struct ShortcutsPage: View {
                             ForEach(PressMode.allCases, id: \.self) { Text($0.title).tag($0) }
                         }
                         .labelsHidden().frame(width: 120)
-                        Button { store.settings.shortcuts.removeAll { $0 == b } } label: { Image(systemName: "minus.circle") }
-                            .buttonStyle(.borderless).help("Remove")
+                        Button("Remove", systemImage: "minus.circle") { store.settings.shortcuts.removeAll { $0 == b } }
+                            .labelStyle(.iconOnly).buttonStyle(.borderless).help("Remove")
                     }
                 }
-            } header: {
-                Text("Shortcuts")
-            } footer: {
-                Note("Click a shortcut to record another. Tap: press once to start, again to stop. Hold: record while held. Tap or hold: either.")
             }
-            Section("New Shortcut") {
-                LabeledContent("Shortcut") { ShortcutRecorder(trigger: $newTrigger) }
-                Picker("Action", selection: $newAction) { ForEach(actions(keeping: newAction), id: \.self) { Text($0.title).tag($0) } }
-                Picker("Press", selection: $newMode) { ForEach(PressMode.allCases, id: \.self) { Text($0.title).tag($0) } }
+            CardSection("New Shortcut") {
+                CardRow(symbol: "keyboard", title: "Shortcut") { ShortcutRecorder(trigger: $newTrigger) }
+                CardRow(symbol: "bolt", title: "Action") {
+                    Picker("Action", selection: $newAction) { ForEach(actions(keeping: newAction), id: \.self) { Text($0.title).tag($0) } }
+                        .labelsHidden().fixedSize()
+                }
+                CardRow(symbol: "hand.tap", title: "Press") {
+                    Picker("Press", selection: $newMode) { ForEach(PressMode.allCases, id: \.self) { Text($0.title).tag($0) } }
+                        .labelsHidden().fixedSize()
+                }
                 HStack {
                     Spacer()
                     Button("Add Shortcut") {
@@ -56,7 +59,6 @@ struct ShortcutsPage: View {
                 }
             }
         }
-        .formStyle(.grouped)
     }
 
     /// "Dictate in Arabic" is offered once Arabic is added, and stays listed where it is already chosen.

@@ -36,14 +36,29 @@ extension App {
     }
 }
 
-/// System Settings panes.
-private enum Pane {
+/// System Settings panes (setup and Settings → Permissions).
+enum Pane {
     static let microphone = "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
     static let accessibility = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
     static let inputMonitoring = "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
     static let keyboard = "x-apple.systempreferences:com.apple.Keyboard-Settings.extension"
 
     static func open(_ pane: String) { if let url = URL(string: pane) { NSWorkspace.shared.open(url) } }
+
+    /// The microphone prompt (shown only while access is undecided).
+    static func requestMicrophone() { AVCaptureDevice.requestAccess(for: .audio) { @Sendable ok in log("mic access: \(ok)") } }
+
+    /// Asking first puts Dictate in the list, so there is a switch to turn on.
+    static func openAccessibility() {
+        let ask = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(ask)
+        open(accessibility)
+    }
+
+    static func openInputMonitoring() {
+        _ = CGRequestListenEventAccess() // puts Dictate in the list
+        open(inputMonitoring)
+    }
 }
 
 struct OnboardingView: View {
@@ -77,18 +92,20 @@ struct OnboardingView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Form {
-                Section {
-                    microphone
-                    accessibility
-                    inputMonitoring
-                    if usesFn { fnKey }
-                    model
-                    cleanup
+            ScrollView {
+                VStack(spacing: 16) {
+                    CardSection {
+                        microphone
+                        accessibility
+                        inputMonitoring
+                        if usesFn { fnKey }
+                        model
+                        cleanup
+                    }
+                    Card { tryIt }
                 }
-                Section { tryIt }
+                .padding(20)
             }
-            .formStyle(.grouped)
             Divider()
             footer
         }
@@ -109,7 +126,8 @@ struct OnboardingView: View {
         if s != status { status = s }
     }
 
-    private static func read(_ app: App) -> Status {
+    /// Also what Settings → Permissions shows.
+    static func read(_ app: App) -> Status {
         var s = Status()
         s.mic = AVCaptureDevice.authorizationStatus(for: .audio)
         s.accessibility = AXIsProcessTrusted()
@@ -163,11 +181,11 @@ struct OnboardingView: View {
 
     private var microphone: some View {
         let off = status.mic == .denied || status.mic == .restricted
-        return Step("Microphone", status.mic == .authorized ? .done : .todo) {
+        return Step("mic", "Microphone", status.mic == .authorized ? .done : .todo) {
             Text(off ? "Turned off. Turn on Dictate in Privacy & Security → Microphone." : "So Dictate can hear you.")
         } control: {
             if status.mic == .notDetermined {
-                Button("Allow") { AVCaptureDevice.requestAccess(for: .audio) { @Sendable ok in log("mic access: \(ok)") } }
+                Button("Allow") { Pane.requestMicrophone() }
             } else if off {
                 Button("Open System Settings") { Pane.open(Pane.microphone) }
             }
@@ -175,35 +193,23 @@ struct OnboardingView: View {
     }
 
     private var accessibility: some View {
-        Step("Accessibility", status.accessibility ? .done : .todo) {
+        Step("accessibility", "Accessibility", status.accessibility ? .done : .todo) {
             Text("So Dictate can paste into the app you're using." + (status.accessibility ? "" : " Turn on Dictate in the list."))
         } control: {
-            if !status.accessibility {
-                Button("Open System Settings") {
-                    // Asking first puts Dictate in the list, so there is a switch to turn on.
-                    let ask = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-                    _ = AXIsProcessTrustedWithOptions(ask)
-                    Pane.open(Pane.accessibility)
-                }
-            }
+            if !status.accessibility { Button("Open System Settings") { Pane.openAccessibility() } }
         }
     }
 
     private var inputMonitoring: some View {
-        Step("Input Monitoring", status.inputMonitoring ? .done : .todo) {
+        Step("keyboard", "Input Monitoring", status.inputMonitoring ? .done : .todo) {
             Text("So Dictate can hear its shortcut." + (status.inputMonitoring ? "" : " Turn on Dictate in the list."))
         } control: {
-            if !status.inputMonitoring {
-                Button("Open System Settings") {
-                    _ = CGRequestListenEventAccess() // puts Dictate in the list
-                    Pane.open(Pane.inputMonitoring)
-                }
-            }
+            if !status.inputMonitoring { Button("Open System Settings") { Pane.openInputMonitoring() } }
         }
     }
 
     private var fnKey: some View {
-        Step("fn Key", status.fnDoesNothing.map { $0 ? .done : .todo } ?? .optional) {
+        Step("globe", "fn Key", status.fnDoesNothing.map { $0 ? .done : .todo } ?? .optional) {
             Text("Set System Settings → Keyboard → Press 🌐 key to: Do Nothing")
         } control: {
             if status.fnDoesNothing != true { Button("Open Keyboard Settings") { Pane.open(Pane.keyboard) } }
@@ -214,7 +220,7 @@ struct OnboardingView: View {
 
     @ViewBuilder private var model: some View {
         if store.settings.engine == .parakeet {
-            Step("Speech Model", setup.parakeet == .ready ? .done : .todo) {
+            Step("waveform", "Speech Model", setup.parakeet == .ready ? .done : .todo) {
                 VStack(alignment: .leading, spacing: 6) {
                     switch setup.parakeet {
                     case .ready: Text("Parakeet is ready. It runs on this Mac.")
@@ -234,7 +240,7 @@ struct OnboardingView: View {
                 if setup.parakeet == .failed { Button("Retry") { app.prepareParakeet() } }
             }
         } else {
-            Step("Speech Model", status.appleReady ? .done : .todo) {
+            Step("waveform", "Speech Model", status.appleReady ? .done : .todo) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(status.appleReady ? "Apple's transcriber is ready." : "Setting up Apple's transcriber.")
                     Button("Use Parakeet instead") { store.settings.engine = .parakeet }.buttonStyle(.link).foregroundStyle(.tint)
@@ -251,7 +257,7 @@ struct OnboardingView: View {
     }
 
     private var cleanup: some View {
-        Step("AI Cleanup", found != nil && store.settings.cleanupEnabled ? .done : .optional) {
+        Step("sparkles", "AI Cleanup", found != nil && store.settings.cleanupEnabled ? .done : .optional) {
             VStack(alignment: .leading, spacing: 6) {
                 if let found {
                     Text("Found \(found == .claude ? "Claude Code" : "Codex")")
@@ -310,7 +316,7 @@ struct OnboardingView: View {
     }
 
     @ViewBuilder private var tryIt: some View {
-        Step("Try It", tryText.isEmpty ? .todo : .done) {
+        Step("text.cursor", "Try It", tryText.isEmpty ? .todo : .done) {
             Text(!tryText.isEmpty ? "That's it. Dictate works in any app." : status.hotkey
                  ? "Your first dictation appears here." : "Works once the permissions above are on.")
         } control: {
@@ -327,13 +333,17 @@ struct OnboardingView: View {
 /// A checklist row: done, still to do, or optional.
 private enum StepState { case done, todo, optional }
 
+/// A card row (icon, title, grey detail, control on the right) with its ✓/○ state after the title.
+/// Not a CardRow: the detail here can hold progress bars, links and buttons.
 private struct Step<Detail: View, Control: View>: View {
+    let symbol: String
     let title: String
     let state: StepState
     let detail: Detail
     let control: Control
 
-    init(_ title: String, _ state: StepState, @ViewBuilder detail: () -> Detail, @ViewBuilder control: () -> Control) {
+    init(_ symbol: String, _ title: String, _ state: StepState, @ViewBuilder detail: () -> Detail, @ViewBuilder control: () -> Control) {
+        self.symbol = symbol
         self.title = title
         self.state = state
         self.detail = detail()
@@ -342,15 +352,16 @@ private struct Step<Detail: View, Control: View>: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                icon.font(.title3).frame(width: 22)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title)
-                    VStack(alignment: .leading, spacing: 3) { detail }
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+            IconTile(symbol: symbol)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(title).font(.body.weight(.medium))
+                    icon.font(.callout)
                 }
+                VStack(alignment: .leading, spacing: 3) { detail }
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 12)
             control

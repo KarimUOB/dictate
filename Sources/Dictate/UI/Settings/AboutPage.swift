@@ -14,39 +14,41 @@ struct AboutPage: View {
     }
 
     var body: some View {
-        Form {
-            Section("Dictate") {
-                LabeledContent("Version", value: version)
-                LabeledContent("Setup") { Button("Show setup again") { app.openOnboarding() } }
+        CardPage {
+            CardSection("Dictate") {
+                CardRow(symbol: "info.circle", title: "Version") { Text(version).foregroundStyle(.secondary).textSelection(.enabled) }
+                CardRow(symbol: "checklist", title: "Setup") { Button("Show setup again") { app.openOnboarding() } }
             }
-            Section("Updates") {
+            CardSection("Updates") {
                 if Updater.isConfigured {
-                    Picker("New versions", selection: $store.settings.autoInstallUpdates) {
-                        Text("Install updates automatically").tag(true)
-                        Text("Just tell me").tag(false)
+                    CardRow(symbol: "arrow.down.circle", title: "New versions",
+                            detail: store.settings.autoInstallUpdates
+                                ? "Dictate checks once a day, downloads new versions in the background and installs them when it quits."
+                                : "Dictate checks once a day and shows new versions in its menu.") {
+                        Picker("New versions", selection: $store.settings.autoInstallUpdates) {
+                            Text("Install updates automatically").tag(true)
+                            Text("Just tell me").tag(false)
+                        }
+                        .labelsHidden().fixedSize()
                     }
-                    Note(store.settings.autoInstallUpdates
-                         ? "Dictate checks once a day, downloads new versions in the background and installs them when it quits."
-                         : "Dictate checks once a day and shows new versions in its menu.")
                     HStack { Spacer(); Button("Check for Updates") { Updater.checkNow() } }
                 } else {
-                    Button("Check for Updates") {}.disabled(true)
-                    Note("Updates not configured in this build")
+                    CardRow(symbol: "arrow.down.circle", title: "Updates", detail: "Updates not configured in this build") {
+                        Button("Check for Updates") {}.disabled(true)
+                    }
                 }
             }
-            Section("Settings") {
-                HStack {
-                    Spacer()
+            CardSection("Settings") {
+                CardRow(symbol: "square.and.arrow.up.on.square", title: "Settings file",
+                        detail: "Saves your settings to a file, or replaces them with a saved one. The dictionary, snippets and history aren't included.") {
                     Button("Import…", action: importSettings)
                     Button("Export…", action: exportSettings)
                 }
                 if let message {
                     Text(message.text).font(.callout).foregroundStyle(message.isError ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                 }
-                Note("Saves your settings to a file, or replaces them with a saved one. The dictionary, snippets and history aren't included.")
             }
         }
-        .formStyle(.grouped)
     }
 
     private func exportSettings() {

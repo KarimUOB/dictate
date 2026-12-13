@@ -16,64 +16,73 @@ struct CleanupPage: View {
     private var isCustom: Bool { showCustom || !ModelCatalog.models(provider).contains { $0.id == model.wrappedValue } }
 
     var body: some View {
-        Form {
-            Section("AI Cleanup") {
-                Toggle("Clean up dictations with AI", isOn: $store.settings.cleanupEnabled)
-                Note("Your dictated text is sent to Claude or ChatGPT through your own login.")
+        CardPage {
+            CardSection("AI Cleanup") {
+                ToggleRow(symbol: "sparkles", title: "Clean up dictations with AI",
+                          detail: "Your dictated text is sent to Claude or ChatGPT through your own login.",
+                          isOn: $store.settings.cleanupEnabled)
             }
-            Section("Provider") {
-                Picker("Provider", selection: $store.settings.provider) {
-                    ForEach(Provider.allCases, id: \.self) { Text($0.title).tag($0) }
+            CardSection("Provider") {
+                CardRow(symbol: "person.crop.circle", title: "Provider") {
+                    Picker("Provider", selection: $store.settings.provider) {
+                        ForEach(Provider.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .labelsHidden().fixedSize()
                 }
                 ForEach(Provider.allCases, id: \.self) { p in
-                    LabeledContent(p.rawValue) {
-                        if let path = found[p] {
-                            Label(path, systemImage: "checkmark.circle.fill").labelStyle(.titleAndIcon).foregroundStyle(.secondary)
-                        } else {
-                            Text("Not found").foregroundStyle(.secondary)
-                        }
+                    CardRow(symbol: "terminal", title: p.rawValue, detail: found[p]) {
+                        StatusDot(on: found[p] != nil, onText: "Found", offText: "Not found")
                     }
                 }
             }
-            Section("Model") {
-                Picker("Model", selection: Binding(get: { isCustom ? Self.customTag : model.wrappedValue }, set: pickModel)) {
-                    ForEach(ModelCatalog.models(provider), id: \.id) { m in
-                        Text(m.recommended ? "\(m.label) (Recommended)" : m.label).tag(m.id)
+            CardSection("Model") {
+                CardRow(symbol: "cpu", title: "Model") {
+                    Picker("Model", selection: Binding(get: { isCustom ? Self.customTag : model.wrappedValue }, set: pickModel)) {
+                        ForEach(ModelCatalog.models(provider), id: \.id) { m in
+                            Text(m.recommended ? "\(m.label) (Recommended)" : m.label).tag(m.id)
+                        }
+                        Divider()
+                        Text("Custom…").tag(Self.customTag)
                     }
-                    Divider()
-                    Text("Custom…").tag(Self.customTag)
+                    .labelsHidden().fixedSize()
                 }
                 if isCustom {
-                    TextField("Model ID", text: $customDraft, prompt: Text("e.g. claude-sonnet-5-5"))
-                        .focused($customFocused)
-                        .onSubmit(applyCustom)
-                }
-                Picker("Effort", selection: effort) {
-                    ForEach(Effort.allCases, id: \.self) { e in
-                        Text(e.rawValue.capitalized + (e == ModelCatalog.recommendedEffort(provider) ? " (Recommended)" : "")).tag(e)
+                    CardRow(symbol: "pencil", title: "Model ID") {
+                        TextField("Model ID", text: $customDraft, prompt: Text("e.g. claude-sonnet-5-5"))
+                            .labelsHidden()
+                            .frame(width: 220)
+                            .focused($customFocused)
+                            .onSubmit(applyCustom)
                     }
                 }
-            }
-            Section("Behaviour") {
-                Toggle("Skip short dictations", isOn: $store.settings.skipShortDictations)
-                Note("Six words or fewer with no filler words paste straight away, without AI.")
-                Toggle("Use app context", isOn: $store.settings.useContext)
-                Note("Sends the app's name, the selected text and the text around the cursor with the dictation. Never from password fields.")
-                TextField("Translate to", text: $store.settings.translateTo, prompt: Text("English"))
-            }
-            Section("Script Hook") {
-                LabeledContent("Script") {
-                    Text(store.settings.scriptHookPath ?? "None").lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+                CardRow(symbol: "gauge.with.dots.needle.50percent", title: "Effort") {
+                    Picker("Effort", selection: effort) {
+                        ForEach(Effort.allCases, id: \.self) { e in
+                            Text(e.rawValue.capitalized + (e == ModelCatalog.recommendedEffort(provider) ? " (Recommended)" : "")).tag(e)
+                        }
+                    }
+                    .labelsHidden().fixedSize()
                 }
-                HStack {
-                    Spacer()
+            }
+            CardSection("Behaviour") {
+                ToggleRow(symbol: "text.word.spacing", title: "Skip short dictations",
+                          detail: "Six words or fewer with no filler words paste straight away, without AI.",
+                          isOn: $store.settings.skipShortDictations)
+                ToggleRow(symbol: "app.badge", title: "Use app context",
+                          detail: "Sends the app's name, the selected text and the text around the cursor with the dictation. Never from password fields.",
+                          isOn: $store.settings.useContext)
+                CardRow(symbol: "globe", title: "Translate to") {
+                    TextField("Translate to", text: $store.settings.translateTo, prompt: Text("English")).labelsHidden().frame(width: 180)
+                }
+            }
+            CardSection("Script Hook", footer: "Gets each text on its input before it is pasted; what it prints is pasted instead (3 s limit).") {
+                CardRow(symbol: "scroll", title: "Script") {
+                    Text(store.settings.scriptHookPath ?? "None").lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
                     if store.settings.scriptHookPath != nil { Button("Remove") { store.settings.scriptHookPath = nil } }
                     Button("Choose…") { if let url = chooseFile() { store.settings.scriptHookPath = url.path } }
                 }
-                Note("Gets each text on its input before it is pasted; what it prints is pasted instead (3 s limit).")
             }
         }
-        .formStyle(.grouped)
         .onAppear {
             for p in Provider.allCases { found[p] = WarmCLI.locate(p.rawValue) }
             customDraft = model.wrappedValue

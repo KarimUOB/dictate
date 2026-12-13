@@ -10,45 +10,52 @@ struct GeneralPage: View {
     @State private var loginError: String?
 
     var body: some View {
-        Form {
-            Section("Feedback") {
-                Toggle("Play sounds", isOn: $store.settings.sounds)
-                Picker("Pill position", selection: $store.settings.pillPosition) {
-                    Text("Automatic").tag(PillPosition.auto)
-                    Text("Top of the screen").tag(PillPosition.top)
-                    Text("Bottom of the screen").tag(PillPosition.bottom)
-                }
-                Note("Automatic grows out of the notch on screens that have one.")
-            }
-            Section("Recording") {
-                Picker("Microphone", selection: $store.settings.micDeviceUID) {
-                    Text("System default").tag(String?.none)
-                    ForEach(mics, id: \.uniqueID) { Text($0.localizedName).tag(Optional($0.uniqueID)) }
-                    if let uid = store.settings.micDeviceUID, !mics.contains(where: { $0.uniqueID == uid }) {
-                        Text("Chosen microphone (not connected)").tag(Optional(uid))
+        CardPage {
+            CardSection("Feedback") {
+                ToggleRow(symbol: "speaker.wave.2", title: "Play sounds", isOn: $store.settings.sounds)
+                CardRow(symbol: "capsule", title: "Pill position", detail: "Automatic grows out of the notch on screens that have one.") {
+                    Picker("Pill position", selection: $store.settings.pillPosition) {
+                        Text("Automatic").tag(PillPosition.auto)
+                        Text("Top of the screen").tag(PillPosition.top)
+                        Text("Bottom of the screen").tag(PillPosition.bottom)
                     }
-                }
-                Note("When the chosen microphone isn't connected, the system default is used.")
-                Toggle("Mute audio while recording", isOn: $store.settings.muteWhileRecording)
-                Toggle("Boost quiet speech", isOn: $store.settings.boostQuietSpeech)
-                Picker("Tap while processing", selection: $store.settings.tapWhileProcessing) {
-                    Text("Skip cleanup and paste raw").tag(TapWhileProcessing.skipCleanup)
-                    Text("Start a new recording").tag(TapWhileProcessing.newRecording)
+                    .labelsHidden().fixedSize()
                 }
             }
-            Section("Pasting") {
-                Toggle("Type the text when an app ignores paste", isOn: $store.settings.typingFallback)
+            CardSection("Recording") {
+                CardRow(symbol: "mic", title: "Microphone", detail: "When the chosen microphone isn't connected, the system default is used.") {
+                    Picker("Microphone", selection: $store.settings.micDeviceUID) {
+                        Text("System default").tag(String?.none)
+                        ForEach(mics, id: \.uniqueID) { Text($0.localizedName).tag(Optional($0.uniqueID)) }
+                        if let uid = store.settings.micDeviceUID, !mics.contains(where: { $0.uniqueID == uid }) {
+                            Text("Chosen microphone (not connected)").tag(Optional(uid))
+                        }
+                    }
+                    .labelsHidden().fixedSize()
+                }
+                ToggleRow(symbol: "speaker.slash", title: "Mute audio while recording", isOn: $store.settings.muteWhileRecording)
+                ToggleRow(symbol: "waveform.badge.plus", title: "Boost quiet speech", isOn: $store.settings.boostQuietSpeech)
+                CardRow(symbol: "hand.tap", title: "Tap while processing") {
+                    Picker("Tap while processing", selection: $store.settings.tapWhileProcessing) {
+                        Text("Skip cleanup and paste raw").tag(TapWhileProcessing.skipCleanup)
+                        Text("Start a new recording").tag(TapWhileProcessing.newRecording)
+                    }
+                    .labelsHidden().fixedSize()
+                }
             }
-            Section("System") {
-                Toggle("Open Dictate at login", isOn: Binding(get: { login != .notRegistered && login != .notFound }, set: setLogin))
-                if login == .requiresApproval {
-                    Note("Allow Dictate in System Settings → General → Login Items.")
-                    Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
+            CardSection("Pasting") {
+                ToggleRow(symbol: "keyboard", title: "Type the text when an app ignores paste", isOn: $store.settings.typingFallback)
+            }
+            CardSection("System") {
+                CardRow(symbol: "power", title: "Open Dictate at login",
+                        detail: login == .requiresApproval ? "Allow Dictate in System Settings → General → Login Items." : nil) {
+                    if login == .requiresApproval { Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() } }
+                    Toggle("Open Dictate at login", isOn: Binding(get: { login != .notRegistered && login != .notFound }, set: setLogin))
+                        .labelsHidden().controlSize(.small)
                 }
                 if let loginError { Text(loginError).font(.callout).foregroundStyle(.red) }
             }
         }
-        .formStyle(.grouped)
         .onAppear {
             mics = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified).devices
             syncLogin()

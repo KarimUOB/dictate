@@ -1,48 +1,49 @@
 import SwiftUI
 import DictateCore
 
-// MARK: - Vocabulary views (dictionary, snippets, add word), shown on Settings' Vocabulary page
+// MARK: - Vocabulary views (dictionary, snippets, add word). The first two are cards on Settings' Vocabulary page.
 
+/// The add row, then every word as an editable row.
 struct DictionaryView: View {
     @ObservedObject var dict = WordDictionary.shared
     @State private var newTerm = ""
     @State private var newAliases = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Dictionary").font(.title2).bold()
-            Text("Words Dictate should spell your way. Add aliases for what it keeps mishearing, e.g. term \"Kubernetes\" with aliases \"cooper netties\".")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            HStack {
-                TextField("Word or name", text: $newTerm).frame(width: 170)
-                TextField("Aliases (optional, comma-separated)", text: $newAliases)
-                Button("Add") { add() }.keyboardShortcut(.defaultAction)
-                    .disabled(newTerm.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-            Divider()
-            if dict.entries.isEmpty {
-                Text("No words yet.").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
+        VStack(alignment: .leading, spacing: 22) {
+            CardSection("Add a Word") {
                 HStack {
-                    Text("Word").font(.caption).foregroundStyle(.secondary).frame(width: 170, alignment: .leading)
-                    Text("Aliases (heard as)").font(.caption).foregroundStyle(.secondary)
+                    TextField("Word or name", text: $newTerm).frame(width: 170)
+                    TextField("Aliases (optional, comma-separated)", text: $newAliases)
+                    Button("Add") { add() }.keyboardShortcut(.defaultAction)
+                        .disabled(newTerm.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
-                List {
-                    ForEach($dict.entries) { $e in
-                        HStack {
-                            TextField("Word", text: $e.term).frame(width: 170)
-                            TextField("Aliases", text: Binding(
-                                get: { e.aliases.joined(separator: ", ") },
-                                set: { e.aliases = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }))
-                            Button(role: .destructive) { dict.entries.removeAll { $0.id == e.id } } label: { Image(systemName: "trash") }
-                                .buttonStyle(.borderless)
+            }
+            CardSection("Words", footer: "\(dict.entries.count)/100 words · Saved automatically") {
+                if dict.entries.isEmpty {
+                    Text("No words yet.").foregroundStyle(.secondary)
+                } else {
+                    HStack {
+                        Text("Word").frame(width: 170, alignment: .leading)
+                        Text("Aliases (heard as)")
+                    }
+                    .font(.caption).foregroundStyle(.secondary)
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        ForEach($dict.entries) { $e in
+                            if e.id != dict.entries.first?.id { Divider() }
+                            HStack {
+                                TextField("Word", text: $e.term).frame(width: 170)
+                                TextField("Aliases", text: Binding(
+                                    get: { e.aliases.joined(separator: ", ") },
+                                    set: { e.aliases = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }))
+                                Button("Delete \(e.term)", systemImage: "trash", role: .destructive) { dict.entries.removeAll { $0.id == e.id } }
+                                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("Delete")
+                            }
                         }
                     }
                 }
             }
-            Text("\(dict.entries.count)/100 words · Saved automatically").font(.caption).foregroundStyle(.secondary)
         }
-        .padding(18)
     }
 
     private func add() {
@@ -58,40 +59,40 @@ struct DictionaryView: View {
     }
 }
 
+/// The add row, then every snippet as an editable row.
 struct SnippetsView: View {
     @ObservedObject var store = Snippets.shared
     @State private var trigger = ""
     @State private var text = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Snippets").font(.title2).bold()
-            Text("Say the trigger phrase and Dictate types the saved text. Say it on its own to paste just the text instantly, or inside a sentence (\"here's my calendly link\").")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            HStack(alignment: .top) {
-                TextField("Trigger phrase, e.g. my calendly link", text: $trigger).frame(width: 220)
-                TextField("Text to insert", text: $text, axis: .vertical).lineLimit(1...4)
-                Button("Add") { add() }.keyboardShortcut(.defaultAction)
-                    .disabled(trigger.trimmingCharacters(in: .whitespaces).isEmpty || text.isEmpty)
+        VStack(alignment: .leading, spacing: 22) {
+            CardSection("Add a Snippet") {
+                HStack(alignment: .top) {
+                    TextField("Trigger phrase, e.g. my calendly link", text: $trigger).frame(width: 220)
+                    TextField("Text to insert", text: $text, axis: .vertical).lineLimit(1...4)
+                    Button("Add") { add() }.keyboardShortcut(.defaultAction)
+                        .disabled(trigger.trimmingCharacters(in: .whitespaces).isEmpty || text.isEmpty)
+                }
             }
-            Divider()
-            if store.items.isEmpty {
-                Text("No snippets yet.").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                List {
-                    ForEach($store.items) { $sn in
-                        HStack(alignment: .top) {
-                            TextField("Trigger", text: $sn.trigger).frame(width: 220)
-                            TextField("Text", text: $sn.text, axis: .vertical).lineLimit(1...6)
-                            Button(role: .destructive) { store.items.removeAll { $0.id == sn.id } } label: { Image(systemName: "trash") }
-                                .buttonStyle(.borderless)
+            CardSection("Snippets", footer: "\(store.items.count) snippets · Saved automatically") {
+                if store.items.isEmpty {
+                    Text("No snippets yet.").foregroundStyle(.secondary)
+                } else {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        ForEach($store.items) { $sn in
+                            if sn.id != store.items.first?.id { Divider() }
+                            HStack(alignment: .top) {
+                                TextField("Trigger", text: $sn.trigger).frame(width: 220)
+                                TextField("Text", text: $sn.text, axis: .vertical).lineLimit(1...6)
+                                Button("Delete \(sn.trigger)", systemImage: "trash", role: .destructive) { store.items.removeAll { $0.id == sn.id } }
+                                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("Delete")
+                            }
                         }
                     }
                 }
             }
-            Text("\(store.items.count) snippets · Saved automatically").font(.caption).foregroundStyle(.secondary)
         }
-        .padding(18)
     }
 
     private func add() {
