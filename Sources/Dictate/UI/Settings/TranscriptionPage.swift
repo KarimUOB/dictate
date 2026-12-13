@@ -12,7 +12,8 @@ struct TranscriptionPage: View {
     private static let models: [(model: DictationModel, name: String, note: String)] = [
         (.apple, "Apple (built in)", "Apple's on-device transcriber, in your Mac's language. Nothing to download."),
         (.parakeet("tdt-v2"), "Parakeet v2, English (Recommended)",
-         "English. About 450 MB, downloads once. The fastest, and shows your words while you speak."),
+         "Best for English. If you only speak English, use this one. About 450 MB, downloads once. The fastest, "
+            + "shows your words while you speak, and learns the words in your dictionary."),
         (.parakeet("tdt-v3"), "Parakeet v3, European languages",
          "25 European languages, not Arabic. About 460 MB, downloads once. Shows your words while you speak."),
         (.parakeet("unified-en"), "Parakeet Unified, English",
@@ -20,7 +21,8 @@ struct TranscriptionPage: View {
         (.cohere, "Cohere Nano, 14 languages",
          "Cohere Transcribe 2.0 Nano: English, Arabic, French, German, Spanish, Italian, Portuguese, Dutch, Polish, "
             + "Greek, Chinese, Japanese, Korean and Vietnamese; it tells which you speak. About 590 MB, downloads once. "
-            + "Fast, but your words appear when you stop, not while you speak."),
+            + "Pick it if you speak more than English. For English only, Parakeet v2 is better: your words appear "
+            + "when you stop, not while you speak, and it doesn't use your dictionary."),
     ]
 
     var body: some View {
