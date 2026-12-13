@@ -51,7 +51,7 @@ struct GeneralPage: View {
                         detail: login == .requiresApproval ? "Allow Dictate in System Settings → General → Login Items." : nil) {
                     if login == .requiresApproval { Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() } }
                     Toggle("Open Dictate at login", isOn: Binding(get: { login != .notRegistered && login != .notFound }, set: setLogin))
-                        .labelsHidden().controlSize(.small)
+                        .labelsHidden()
                 }
                 if let loginError { Text(loginError).font(.callout).foregroundStyle(.red) }
             }

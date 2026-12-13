@@ -81,38 +81,85 @@ enum SetupPhase: Equatable {
     }
 }
 
+/// The panel's look as a window: the sidebar (search, grouped pages) and the page, both on the panel's material.
 struct SettingsRoot: View {
     let app: App
     @ObservedObject var nav: SettingsNavigation
     @State private var query = ""
+    @FocusState private var sidebarFocused: Bool
+
+    private var page: SettingsPage { nav.page ?? .general }
 
     var body: some View {
-        NavigationSplitView {
-            VStack(spacing: 6) {
-                searchField
-                List(selection: $nav.page) {
+        HStack(spacing: 0) {
+            sidebar
+            Divider().ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 4) {
+                Text(page.title).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                    .frame(maxWidth: 640, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .frame(maxWidth: .infinity)
+                detail(page)
+            }
+        }
+        .frame(minWidth: 720, minHeight: 500)
+        .background(PanelMaterial().ignoresSafeArea())
+    }
+
+    /// The pages by group, under the panel's grey captions. Up and down arrows move through the pages shown.
+    private var sidebar: some View {
+        VStack(spacing: 10) {
+            searchField
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
                     ForEach(SettingsPage.sidebar, id: \.pages) { group in
                         let pages = group.pages.filter { $0.matches(query) }
                         if !pages.isEmpty {
-                            Section {
-                                ForEach(pages) { Label($0.title, systemImage: $0.symbol) }
-                            } header: {
-                                if let header = group.header { Text(header) }
+                            VStack(alignment: .leading, spacing: 2) {
+                                if let header = group.header { SectionHeader(header).padding(.horizontal, 6).padding(.bottom, 4) }
+                                ForEach(pages) { row($0) }
                             }
                         }
                     }
                     if !SettingsPage.allCases.contains(where: { $0.matches(query) }) {
-                        Text("No results").foregroundStyle(.secondary)
+                        Text("No results").foregroundStyle(.secondary).padding(.horizontal, 8)
                     }
                 }
-                .listStyle(.sidebar)
+                .padding(.horizontal, 10)
+                .padding(.bottom, 10)
             }
-            .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 260)
-        } detail: {
-            let page = nav.page ?? .general
-            detail(page).navigationTitle(page.title)
+            .focusable()
+            .focused($sidebarFocused)
+            .focusEffectDisabled()
+            .onMoveCommand { d in
+                let pages = SettingsPage.sidebar.flatMap(\.pages).filter { $0.matches(query) }
+                guard let i = pages.firstIndex(of: page) else { return }
+                let j = d == .up ? i - 1 : d == .down ? i + 1 : i
+                if pages.indices.contains(j) { nav.page = pages[j] }
+            }
         }
-        .frame(minWidth: 720, minHeight: 500)
+        .frame(width: 210)
+    }
+
+    /// A page in the sidebar; the open one is tinted like the panel's chosen tab.
+    private func row(_ p: SettingsPage) -> some View {
+        Button {
+            nav.page = p
+            sidebarFocused = true // as a list would: the page's field (if any) ends its edit, arrows work
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: p.symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(Color.accentColor)
+                    .frame(width: 20).accessibilityHidden(true)
+                Text(p.title)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .frame(minHeight: 30)
+            .background(p == page ? Color.accentColor.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(p == page ? .isSelected : [])
     }
 
     /// "Search settings"; Return opens the first page found.
@@ -129,7 +176,7 @@ struct SettingsRoot: View {
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 6)
-        .background(Color.primary.opacity(0.06), in: Capsule())
+        .background(Color.primary.opacity(0.05), in: Capsule())
         .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08)))
         .padding(.horizontal, 10)
     }
@@ -155,11 +202,9 @@ extension App: NSWindowDelegate {
         settingsNav.page = page
         if settingsWindow == nil {
             let host = NSHostingController(rootView: SettingsRoot(app: self, nav: settingsNav))
-            host.sceneBridgingOptions = [.title, .toolbars] // the page title and the sidebar toggle in the title bar
             host.sizingOptions = .minSize // the user sizes the window; a page's content never does
             let w = NSWindow(contentViewController: host)
-            w.styleMask.insert(.fullSizeContentView)
-            w.toolbarStyle = .unified
+            w.usePanelLook(title: "Dictate Settings")
             w.setContentSize(NSSize(width: 780, height: 560))
             w.isReleasedWhenClosed = false
             w.delegate = self
@@ -178,10 +223,32 @@ extension App: NSWindowDelegate {
     }
 }
 
+extension NSWindow {
+    /// The menu-bar panel's look (Settings, setup): the content fills the window, title bar included, over
+    /// `PanelMaterial`. `title` names the window in the Window menu, Mission Control and VoiceOver; it isn't drawn.
+    func usePanelLook(title: String) {
+        self.title = title
+        titleVisibility = .hidden
+        titlebarAppearsTransparent = true
+        styleMask.insert(.fullSizeContentView)
+    }
+}
+
+/// The popover's translucency behind a whole window (behind-window blending, the default): the desktop shows
+/// through, blurred. Light or dark with the system; dimmed while the window is inactive, like any Mac window.
+struct PanelMaterial: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.material = .popover
+        return v
+    }
+
+    func updateNSView(_ v: NSVisualEffectView, context: Context) {}
+}
+
 // MARK: Shared bits for the pages
 
-/// A settings page: its cards in one scroll, centred, at most 640 wide. The scroll view keeps them
-/// clear of the title bar (the window draws under it) and scrolls them under it.
+/// A settings page: its cards in one scroll, centred, at most 640 wide, under the page's title.
 struct CardPage<Content: View>: View {
     @ViewBuilder let content: Content
 
@@ -196,7 +263,7 @@ struct CardPage<Content: View>: View {
     }
 }
 
-/// A bold title, a card of rows with hairlines between them, and a grey note under it.
+/// The panel's grey uppercase caption, a card of rows with hairlines between them, and a grey note under it.
 struct CardSection<Content: View>: View {
     let title: String?
     let footer: String?
@@ -210,7 +277,7 @@ struct CardSection<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let title { Text(title).font(.headline).padding(.leading, 2).accessibilityAddTraits(.isHeader) }
+            if let title { SectionHeader(title).accessibilityAddTraits(.isHeader) }
             Card {
                 Group(subviews: content) { rows in
                     ForEach(rows) { row in
@@ -224,7 +291,7 @@ struct CardSection<Content: View>: View {
     }
 }
 
-/// A row with a switch on the right.
+/// A row with a switch on the right, the panel's size.
 struct ToggleRow: View {
     let symbol: String
     let title: String
@@ -233,7 +300,7 @@ struct ToggleRow: View {
 
     var body: some View {
         CardRow(symbol: symbol, title: title, detail: detail) {
-            Toggle(title, isOn: $isOn).labelsHidden().controlSize(.small)
+            Toggle(title, isOn: $isOn).labelsHidden()
         }
     }
 }
