@@ -1,8 +1,10 @@
 import AppKit
+import DictateCore
 import SwiftUI
 
 struct AboutPage: View {
     let app: App
+    @ObservedObject var store = Store.shared
     @State private var message: (text: String, isError: Bool)?
 
     private var version: String {
@@ -18,8 +20,19 @@ struct AboutPage: View {
                 LabeledContent("Setup") { Button("Show setup again") { app.openOnboarding() } }
             }
             Section("Updates") {
-                Button("Check for Updates") {}.disabled(true)
-                Note("Updates arrive in a later version")
+                if Updater.isConfigured {
+                    Picker("New versions", selection: $store.settings.autoInstallUpdates) {
+                        Text("Install updates automatically").tag(true)
+                        Text("Just tell me").tag(false)
+                    }
+                    Note(store.settings.autoInstallUpdates
+                         ? "Dictate checks once a day, downloads new versions in the background and installs them when it quits."
+                         : "Dictate checks once a day and shows new versions in its menu.")
+                    HStack { Spacer(); Button("Check for Updates") { Updater.checkNow() } }
+                } else {
+                    Button("Check for Updates") {}.disabled(true)
+                    Note("Updates not configured in this build")
+                }
             }
             Section("Settings") {
                 HStack {

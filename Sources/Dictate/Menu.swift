@@ -22,7 +22,7 @@ extension App {
     }
 
     /// The status line (and the Arabic switch once Arabic is added), the 5 latest dictations, then History…,
-    /// Settings… and Quit. Everything else lives in the Settings window.
+    /// "Update to …" when a background check found one, Settings… and Quit. Everything else lives in the Settings window.
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         let state: String
@@ -72,6 +72,7 @@ extension App {
         }
         menu.addItem(item("History…", #selector(openHistory)))
         menu.addItem(.separator())
+        if let v = Updater.shared.available { menu.addItem(item("Update to \(v)…", #selector(showUpdate))) }
         let settings = item("Settings…", #selector(openSettingsWindow)); settings.keyEquivalent = ","
         menu.addItem(settings)
         menu.addItem(item("Quit Dictate", #selector(quit)))
@@ -113,6 +114,7 @@ extension App {
     @objc func copyRaw(_ s: NSMenuItem) { if s.tag < history.items.count { Paster.copy(history.items[s.tag].raw) } }
     @objc func quit() { NSApp.terminate(nil) }
     @objc func retryTap() { installTap() }
+    @objc func showUpdate() { Updater.checkNow() }
     @objc func addWordFrom(_ s: NSMenuItem) {
         guard s.tag < history.items.count else { return }
         let h = history.items[s.tag]

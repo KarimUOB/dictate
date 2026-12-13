@@ -2,3 +2,5 @@ build/
 .DS_Store
 .superpowers/
 .build/
+releases/
+sparkle-public-key.txt

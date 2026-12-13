@@ -1,6 +1,7 @@
 import AVFoundation
 import AudioToolbox
 import CoreAudio
+import DictateCore
 
 // MARK: - Recorder (16 kHz mono Float32)
 

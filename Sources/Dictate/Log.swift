@@ -14,12 +14,3 @@ func log(_ s: String) {
         }
     }
 }
-
-/// An error's type and case (or its NSError domain and code) for the log, never its message:
-/// messages can carry paths or text.
-func errorKind(_ e: Error) -> String {
-    let m = Mirror(reflecting: e)
-    if m.displayStyle == .enum { return "\(type(of: e)).\(m.children.first?.label ?? "\(e)")" }
-    let ns = e as NSError
-    return "\(ns.domain) \(ns.code)"
-}

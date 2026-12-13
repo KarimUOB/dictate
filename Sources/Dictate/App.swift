@@ -162,6 +162,7 @@ struct Job {
                 if AXIsProcessTrusted() && CGPreflightListenEventAccess() { self.installTap() }
             }
         }
+        Updater.start() // a no-op in builds without the update feed
         log("started")
         if firstLaunch { openOnboarding() }
     }

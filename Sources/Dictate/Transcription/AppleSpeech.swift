@@ -1,4 +1,5 @@
 import AVFoundation
+import DictateCore
 import Speech
 
 // MARK: - Apple on-device transcription (SpeechAnalyzer, macOS 26+)
