@@ -35,23 +35,26 @@ final class ParakeetEngine: Transcriber {
 
     /// Downloads the model into models/ unless it is there already, loads it, and runs it once on
     /// silence so the first dictation doesn't pay for Core ML's warm-up. Throws if any step fails.
-    /// A call while another is running waits for that one (one download), and gets no progress.
+    /// A call while another is running waits for that one (one download), and gets no progress. A call
+    /// after `cancelPrepare` starts again once the cancelled setup has stopped.
     func prepare(progress: @escaping (Double) -> Void) async throws {
         if isReady { return }
         let task = lock.withLock { () -> Task<Void, Error> in
-            if let running = preparing { return running }
+            if let running = preparing, !running.isCancelled { return running }
+            let stopping = preparing // cancelled: let it stop first, so two downloads never overlap
             let t = Task {
-                defer { self.lock.withLock { self.preparing = nil } }
+                _ = await stopping?.result
                 try await self.load(progress)
             }
             preparing = t
             return t
         }
+        defer { lock.withLock { if preparing == task { preparing = nil } } }
         try await task.value
     }
 
-    /// Stops a setup in progress (best effort: FluidAudio stops at its next cancellation check). For an engine
-    /// that is being replaced by another model.
+    /// Stops a setup in progress (best effort: FluidAudio stops at its next cancellation check, and a
+    /// cancelled setup never loads the model). For Apple being chosen, or another model.
     func cancelPrepare() { lock.withLock { preparing?.cancel() } }
 
     private func load(_ progress: @escaping (Double) -> Void) async throws {
@@ -73,7 +76,9 @@ final class ParakeetEngine: Transcriber {
         default:
             throw TranscriberError.unknownModel
         }
+        try Task.checkCancellation()
         _ = try await Self.run(engine, [Float](repeating: 0, count: 16000))
+        try Task.checkCancellation()
         lock.withLock { loaded = engine }
     }
 

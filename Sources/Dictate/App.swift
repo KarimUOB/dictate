@@ -67,7 +67,8 @@ struct Job {
     let apple = AppleSpeech()
     /// Replaced when the model changes in Settings (`switchEngine`).
     lazy var parakeet = ParakeetEngine(model: Store.shared.settings.parakeetModel) // lazy: Store loads at launch
-    var parakeetPrep: Task<Void, Never>? // its setup and retries; a model switch cancels them
+    var parakeetPrep: Task<Void, Never>? // its setup and retries; choosing Apple or another model cancels them
+    var parakeetFailedAt: Date? // its last failed setup attempt
     let arabicEngine = ArabicEngine()
     var arabicPrep: Task<Void, Never>? // its setup and retries; a new setup replaces them
     let setup = SetupStatus()
@@ -202,6 +203,7 @@ struct Job {
             }
             let sound = Sounds.play("Tink")
             if s.muteWhileRecording { AudioMute.muteIfNeeded(after: sound) } // after the sound is heard
+            retryParakeetIfStale()
         } catch {
             log("record start failed: \(errorKind(error))")
             AudioMute.restore()
@@ -552,32 +554,49 @@ struct Job {
     }
 
     /// The engine or Parakeet model changed: a new model gets a new engine (the old one's setup stops), and
-    /// Parakeet, when chosen, is set up, then boosts the dictionary. Apple is always set up at launch.
+    /// Parakeet, when chosen, is set up, then boosts the dictionary. Choosing Apple stops Parakeet's setup
+    /// (choosing Parakeet again starts it again). Apple is always set up at launch.
     func switchEngine() {
         let s = Store.shared.settings
         if s.parakeetModel != parakeet.model {
-            parakeetPrep?.cancel()
-            parakeet.cancelPrepare()
+            stopParakeetSetup()
             parakeet = ParakeetEngine(model: s.parakeetModel)
-            setup.parakeet = .idle
         }
-        if s.engine == .parakeet { prepareParakeet() }
+        if s.engine == .parakeet { prepareParakeet() } else { stopParakeetSetup() }
+    }
+
+    /// Stops Parakeet's setup in progress and its retries.
+    private func stopParakeetSetup() {
+        parakeetPrep?.cancel()
+        parakeetPrep = nil
+        parakeet.cancelPrepare()
+        setup.parakeet = .idle
     }
 
     /// Sets up the current Parakeet model (downloading it the first time), with its progress in Settings,
     /// then gives it the dictionary to boost. Also Settings' Retry: it replaces any pending retry.
-    func prepareParakeet() {
+    /// `retry`: false = one attempt.
+    func prepareParakeet(retry: Bool = true) {
         parakeetPrep?.cancel()
         let engine = parakeet, model = parakeet.model
-        guard !engine.isReady else { setup.parakeet = .ready; return }
+        guard !engine.isReady else { setup.parakeet = .ready; refreshBoosting(); return }
         setup.parakeet = .preparing(nil)
-        parakeetPrep = prepareWithRetry("parakeet (\(model))", { [weak self] in
+        parakeetPrep = prepareWithRetry("parakeet (\(model))", retry: retry, { [weak self] in
             try await engine.prepare { @Sendable p in // called off the main thread
                 Task { @MainActor in if self?.parakeet.model == model { self?.setup.progress(\.parakeet, p) } }
             }
         }, starting: { self.setup.parakeet = .preparing(nil) },
            then: { self.setup.parakeet = .ready; self.refreshBoosting(); Task { await engine.loadVAD() } },
-           failed: { self.setup.parakeet = .failed })
+           failed: { self.setup.parakeet = .failed; self.parakeetFailedAt = Date() })
+    }
+
+    /// At a dictation's start: Parakeet is the chosen engine but isn't ready, nothing is setting it up, and its
+    /// last attempt failed over 10 minutes ago (the launch retries have ended): one more attempt, in the background.
+    func retryParakeetIfStale() {
+        guard Store.shared.settings.engine == .parakeet, !parakeet.isReady, setup.parakeet == .failed,
+              let failed = parakeetFailedAt, Date().timeIntervalSince(failed) > 600 else { return }
+        log("parakeet: trying again")
+        prepareParakeet(retry: false)
     }
 
     /// Sets up Arabic in the background, with its progress in Settings; the first time, this downloads
@@ -668,9 +687,9 @@ struct Job {
 
     /// Gives Parakeet the dictionary to boost, or none when boosting is off. Waits for the previous
     /// update, so a slow first download of the CTC model can't land after a newer dictionary.
-    /// Skipped until Parakeet is ready: `prepareEngines` calls it again then.
+    /// Skipped while Apple is chosen, and until Parakeet is ready: `prepareParakeet` calls it again then.
     func refreshBoosting() {
-        guard parakeet.isReady else { return }
+        guard Store.shared.settings.engine == .parakeet, parakeet.isReady else { return }
         let terms = Store.shared.settings.boostVocabulary ? Vocabulary.boostTerms(WordDictionary.shared.entries) : []
         let previous = boostTask
         boostTask = Task { @MainActor [parakeet] in
