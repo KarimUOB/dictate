@@ -32,9 +32,9 @@ final class Recorder {
         }
         guard fmt.sampleRate > 0, fmt.channelCount > 0 else { throw DictateError(description: "No microphone input") }
         let input = engine.inputNode
-        converter = AVAudioConverter(from: fmt, to: target)
+        converter = nil // made from the first buffer's real format: the device's rate can change under us
         input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 4096, format: fmt) { [weak self] buf, _ in
+        input.installTap(onBus: 0, bufferSize: 4096, format: nil) { [weak self] buf, _ in // nil: the hardware's format, never a mismatch
             self?.append(buf)
         }
         engine.prepare()
@@ -53,6 +53,7 @@ final class Recorder {
     }
 
     private func append(_ buf: AVAudioPCMBuffer) {
+        if converter?.inputFormat != buf.format { converter = AVAudioConverter(from: buf.format, to: target) }
         guard let conv = converter else { return }
         let ratio = target.sampleRate / buf.format.sampleRate
         let cap = AVAudioFrameCount(Double(buf.frameLength) * ratio) + 32

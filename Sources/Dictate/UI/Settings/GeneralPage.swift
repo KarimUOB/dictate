@@ -13,7 +13,7 @@ struct GeneralPage: View {
         CardPage {
             CardSection("Feedback") {
                 ToggleRow(symbol: "speaker.wave.2", title: "Play sounds", isOn: $store.settings.sounds)
-                CardRow(symbol: "capsule", title: "Pill position", detail: "Automatic grows out of the notch on screens that have one.") {
+                CardRow(symbol: "capsule", title: "Pill position", detail: "Automatic sits just under the notch on screens that have one.") {
                     Picker("Pill position", selection: $store.settings.pillPosition) {
                         Text("Automatic").tag(PillPosition.auto)
                         Text("Top of the screen").tag(PillPosition.top)
