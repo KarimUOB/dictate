@@ -28,17 +28,10 @@ struct DictionaryView: View {
                         Text("Aliases (heard as)")
                     }
                     .font(.caption).foregroundStyle(.secondary)
-                    LazyVStack(alignment: .leading, spacing: 10) {
-                        ForEach($dict.entries) { $e in
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(dict.entries) { e in
                             if e.id != dict.entries.first?.id { Divider() }
-                            HStack {
-                                TextField("Word", text: $e.term).frame(width: 170)
-                                TextField("Aliases", text: Binding(
-                                    get: { e.aliases.joined(separator: ", ") },
-                                    set: { e.aliases = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }))
-                                Button("Delete \(e.term)", systemImage: "trash", role: .destructive) { dict.entries.removeAll { $0.id == e.id } }
-                                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("Delete")
-                            }
+                            WordRow(entry: e)
                         }
                     }
                 }
@@ -79,15 +72,10 @@ struct SnippetsView: View {
                 if store.items.isEmpty {
                     Text("No snippets yet.").foregroundStyle(.secondary)
                 } else {
-                    LazyVStack(alignment: .leading, spacing: 10) {
-                        ForEach($store.items) { $sn in
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(store.items) { sn in
                             if sn.id != store.items.first?.id { Divider() }
-                            HStack(alignment: .top) {
-                                TextField("Trigger", text: $sn.trigger).frame(width: 220)
-                                TextField("Text", text: $sn.text, axis: .vertical).lineLimit(1...6)
-                                Button("Delete \(sn.trigger)", systemImage: "trash", role: .destructive) { store.items.removeAll { $0.id == sn.id } }
-                                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("Delete")
-                            }
+                            SnippetRow(snippet: sn)
                         }
                     }
                 }
@@ -101,6 +89,88 @@ struct SnippetsView: View {
         if let i = store.items.firstIndex(where: { $0.trigger.lowercased() == t.lowercased() }) { store.items[i].text = text }
         else { store.items.insert(Snippet(trigger: t, text: text), at: 0) }
         trigger = ""; text = ""
+    }
+}
+
+// The rows edit a copy. The list changes when Return is pressed or the row (or its page) is left, by id, and
+// only if something changed: nothing is written per keystroke (each write saves the file, and a moment later
+// restarts the cleanup CLI, and for words the dictionary boosting), and a row that is gone writes nothing.
+
+/// One word: its spelling and the aliases (comma-separated, as typed until it is committed).
+private struct WordRow: View {
+    let entry: DictEntry
+    @State private var term: String
+    @State private var aliases: String
+    @FocusState private var editing: Bool
+
+    init(entry: DictEntry) {
+        self.entry = entry
+        _term = State(initialValue: entry.term)
+        _aliases = State(initialValue: entry.aliases.joined(separator: ", "))
+    }
+
+    var body: some View {
+        HStack {
+            TextField("Word", text: $term).frame(width: 170).focused($editing)
+            TextField("Aliases", text: $aliases).focused($editing)
+            Button("Delete \(entry.term)", systemImage: "trash", role: .destructive) {
+                WordDictionary.shared.entries.removeAll { $0.id == entry.id }
+            }
+            .labelStyle(.iconOnly).buttonStyle(.borderless).help("Delete")
+        }
+        .onSubmit(commit)
+        .onChange(of: editing) { if !editing { commit() } }
+        .onDisappear(perform: commit)
+        .onChange(of: entry) { // changed elsewhere (the panel, Add Word): show it, unless being typed over
+            if !editing { term = entry.term; aliases = entry.aliases.joined(separator: ", ") }
+        }
+    }
+
+    private func commit() {
+        let d = WordDictionary.shared
+        guard let i = d.entries.firstIndex(where: { $0.id == entry.id }) else { return }
+        var e = d.entries[i]
+        e.term = term
+        e.aliases = aliases.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        if e != d.entries[i] { d.entries[i] = e }
+    }
+}
+
+/// One snippet: its trigger phrase and text.
+private struct SnippetRow: View {
+    let snippet: Snippet
+    @State private var trigger: String
+    @State private var text: String
+    @FocusState private var editing: Bool
+
+    init(snippet: Snippet) {
+        self.snippet = snippet
+        _trigger = State(initialValue: snippet.trigger)
+        _text = State(initialValue: snippet.text)
+    }
+
+    var body: some View {
+        HStack(alignment: .top) {
+            TextField("Trigger", text: $trigger).frame(width: 220).focused($editing)
+            TextField("Text", text: $text, axis: .vertical).lineLimit(1...6).focused($editing)
+            Button("Delete \(snippet.trigger)", systemImage: "trash", role: .destructive) {
+                Snippets.shared.items.removeAll { $0.id == snippet.id }
+            }
+            .labelStyle(.iconOnly).buttonStyle(.borderless).help("Delete")
+        }
+        .onSubmit(commit)
+        .onChange(of: editing) { if !editing { commit() } }
+        .onDisappear(perform: commit)
+        .onChange(of: snippet) { if !editing { trigger = snippet.trigger; text = snippet.text } }
+    }
+
+    private func commit() {
+        let s = Snippets.shared
+        guard let i = s.items.firstIndex(where: { $0.id == snippet.id }) else { return }
+        var sn = s.items[i]
+        sn.trigger = trigger
+        sn.text = text
+        if sn != s.items[i] { s.items[i] = sn }
     }
 }
 

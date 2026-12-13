@@ -26,7 +26,7 @@ struct AppsPage: View {
                         Text(rule.name)
                         Spacer()
                         Toggle("Auto-send", isOn: Binding(get: { rule.autoSend }, set: { v in update(rule) { $0.autoSend = v } }))
-                            .labelsHidden().controlSize(.small).frame(width: 80)
+                            .labelsHidden().frame(width: 80)
                         Picker("Style", selection: Binding(get: { rule.style }, set: { v in update(rule) { $0.style = v } })) {
                             ForEach(Style.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                         }

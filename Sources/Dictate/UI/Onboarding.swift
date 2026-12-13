@@ -15,8 +15,8 @@ extension App {
     func openOnboarding() {
         if onboardingWindow == nil {
             let w = NSWindow(contentViewController: NSHostingController(rootView: OnboardingView(app: self, setup: setup)))
-            w.title = "Set Up Dictate"
             w.styleMask = [.titled, .closable, .miniaturizable]
+            w.usePanelLook(title: "Set Up Dictate")
             w.isReleasedWhenClosed = false
             w.delegate = self
             w.center()
@@ -93,16 +93,21 @@ struct OnboardingView: View {
         VStack(spacing: 0) {
             header
             ScrollView {
-                VStack(spacing: 16) {
-                    CardSection {
+                VStack(spacing: 22) {
+                    CardSection("Permissions") {
                         microphone
                         accessibility
                         inputMonitoring
                         if usesFn { fnKey }
+                    }
+                    CardSection("Speech") {
                         model
                         cleanup
                     }
-                    Card { tryIt }
+                    VStack(alignment: .leading, spacing: 8) {
+                        SectionHeader("Your first dictation")
+                        Card { tryIt }
+                    }
                 }
                 .padding(20)
             }
@@ -110,6 +115,7 @@ struct OnboardingView: View {
             footer
         }
         .frame(width: 560, height: 740)
+        .background(PanelMaterial().ignoresSafeArea())
         .animation(reduceMotion ? nil : .snappy, value: status)
         .animation(reduceMotion ? nil : .snappy, value: setup.parakeet)
         .task {
@@ -146,11 +152,9 @@ struct OnboardingView: View {
 
     private var header: some View {
         HStack(spacing: 14) {
-            Image(systemName: "waveform")
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 48, height: 48)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.black))
+            Image(systemName: "waveform.circle.fill") // the panel's mark
+                .font(.system(size: 44))
+                .symbolRenderingMode(.hierarchical)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Welcome to Dictate").font(.title2.weight(.semibold))
