@@ -106,6 +106,12 @@ struct Job {
     var holdTimers: [Trigger: DispatchWorkItem] = [:]
     var releasedHolds: Set<Trigger> = [] // push-to-talk releases since each trigger's last start
 
+    /// Opened again (Spotlight, Finder) while running: there is no Dock icon, so show Settings.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        openSettingsWindow()
+        return false
+    }
+
     func applicationDidFinishLaunching(_ n: Notification) {
         try? FileManager.default.createDirectory(at: appSupport, withIntermediateDirectories: true)
         _ = Store.shared // load settings.json, or migrate on first run
