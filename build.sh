@@ -43,8 +43,8 @@ if [[ -n $RELEASE ]]; then
   if [[ -z $KEY ]]; then
     echo "release: no Sparkle public key. Set SPARKLE_PUBLIC_KEY or create sparkle-public-key.txt (README, Building releases)." >&2; exit 1
   fi
-  if [[ -n $(git status --porcelain --untracked-files=no) ]]; then
-    echo "release: commit your changes first (the build number is the commit count)" >&2; exit 1
+  if [[ -n $(git status --porcelain) ]]; then
+    echo "release: commit (or remove) your changes and untracked files first: the build number is the commit count" >&2; exit 1
   fi
   if [[ -n $NO_INSTALL ]]; then echo "(a release never installs; NO_INSTALL isn't needed)"; fi
 fi
@@ -59,6 +59,16 @@ else
   VERSION=${VERSION:-0.9.0-dev}
 fi
 BUILD=$(git rev-list --count HEAD 2>/dev/null || echo 1)
+
+# Sparkle offers an update only when its build number is higher than the installed one. Rebuilding the
+# same release (same version, same build: after fixing the key, or with --publish) is allowed.
+if [[ -n $RELEASE && -f releases/appcast.xml ]]; then
+  PAIRS=$(awk -F'[<>]' '/<sparkle:version>/ { b = $3 } /<sparkle:shortVersionString>/ { print b, $3 }' releases/appcast.xml)
+  NEWEST=$(print -r -- "$PAIRS" | awk '$1 + 0 > n { n = $1 + 0 } END { print n + 0 }')
+  if (( BUILD <= NEWEST )) && ! print -r -- "$PAIRS" | grep -qxF "$BUILD $RELEASE"; then
+    echo "release: build $BUILD isn't higher than build $NEWEST in releases/appcast.xml, so no installed copy would update. Commit, then release again." >&2; exit 1
+  fi
+fi
 
 rm -rf build && mkdir -p $APP/Contents/MacOS $APP/Contents/Resources $APP/Contents/Frameworks
 swift build -c release --arch arm64 --product Dictate
@@ -117,7 +127,8 @@ fi
 if [[ ! -x $SPARKLE_BIN/generate_appcast ]]; then echo "release: $SPARKLE_BIN/generate_appcast is missing (swift package resolve)" >&2; exit 1; fi
 mkdir -p releases
 rm -f releases/Dictate.zip
-ditto -c -k --keepParent $APP releases/Dictate.zip
+# --sequesterRsrc keeps extended attributes out of the bundle: as ._ files they break its seal for unzip.
+ditto -c -k --sequesterRsrc --keepParent $APP releases/Dictate.zip
 KEYFILE=()
 if [[ -n $SPARKLE_PRIVATE_KEY_FILE ]]; then KEYFILE=(--ed-key-file "$SPARKLE_PRIVATE_KEY_FILE"); fi
 OUT=$($SPARKLE_BIN/generate_appcast "${KEYFILE[@]}" --maximum-deltas 0 --embed-release-notes \
@@ -139,7 +150,16 @@ if [[ -z $PUBLISH ]]; then
   exit 0
 fi
 
-if [[ $(gh repo view $REPO --json visibility -q .visibility) != PUBLIC ]]; then
+if ! command -v gh >/dev/null; then
+  echo "publish: GitHub's gh tool isn't installed (brew install gh). Not published." >&2; exit 1
+fi
+if ! gh auth status >/dev/null 2>&1; then
+  echo "publish: gh isn't signed in (run gh auth login). Not published." >&2; exit 1
+fi
+VISIBILITY=$(gh repo view $REPO --json visibility -q .visibility 2>/dev/null) || {
+  echo "publish: gh couldn't read $REPO. Not published." >&2; exit 1
+}
+if [[ $VISIBILITY != PUBLIC ]]; then
   echo "publish: $REPO isn't public, so the app can't read the appcast. Not published." >&2; exit 1
 fi
 if [[ -z $(git branch -r --contains HEAD) ]]; then

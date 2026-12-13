@@ -43,13 +43,22 @@ date, the method (macOS powerlog, same Mac, same window) and the screenshot.
 
 ## Privacy: what leaves your Mac
 
-With AI cleanup **off** (the default), nothing you say or type leaves your Mac. The only network use is downloading the speech models once and checking GitHub for updates.
+Your voice never leaves your Mac: it's turned into text here.
 
-With AI cleanup **on**, each dictation's transcript is sent to the `claude` or `codex` command-line tool you have installed, which sends it to Anthropic or OpenAI through **your own login**. Dictate never sees or stores an API key. Depending on your settings, the same request can include:
+**Text goes to your own AI tool, and only when you use AI.** Dictate passes text to the `claude` or `codex` command-line tool you have installed, which sends it to Anthropic or OpenAI through **your own login**. Dictate never sees or stores an API key. Text is sent only in these cases:
 
-- your dictionary words and snippet names, so names come out right;
-- with **Use app context** on: the front app's name, the text you have selected and up to 2,000 characters around the cursor, read when you start speaking, never from password fields;
-- with **edit** or **translate** shortcuts: the selected text you asked to change.
+- **AI cleanup on** (it's off until you turn it on): each dictation's transcript, with your dictionary words and snippet names so names come out right. With **Use app context** on, also the front app's name, the text you have selected and up to 2,000 characters around the cursor, read when you start speaking, never from password fields.
+- **An AI action you run**, whether cleanup is on or off:
+  - **Edit selection**: the selected text and your spoken instruction;
+  - **Translate**: your transcript;
+  - **History → Re-clean**: that dictation's transcript, with your dictionary words and snippet names.
+
+With cleanup off, no text leaves your Mac unless you run one of those actions.
+
+**Downloads and update checks** carry nothing you said or typed:
+
+- the Parakeet speech models, downloaded once from Hugging Face ([details below](#speech-models-and-their-licences)), and Apple's own speech models, which macOS downloads from Apple when they're needed;
+- the daily update check, which reads Dictate's update feed (`appcast.xml`) from GitHub Releases through Sparkle, and downloads each new version from GitHub when it is installed.
 
 Everything else stays on your Mac:
 
@@ -139,7 +148,7 @@ Releases are built by hand on the maintainer's Mac and published on GitHub Relea
 
 ### One-time setup
 
-1. **Back up the signing certificate.** In Keychain Access, export **Dictate Local Signing** (certificate and private key) as a `.p12` file and keep it in your password manager. If it's lost, a new certificate makes every user grant Dictate's permissions again.
+1. **Back up the signing certificate.** In Keychain Access, export **Dictate Local Signing** (certificate and private key) as a `.p12` file to a folder outside this repository, such as the Desktop. Add it to your password manager, then delete the file. If it's lost, a new certificate makes every user grant Dictate's permissions again.
 2. **Make the update key.** Run Sparkle's key tool once. It stores the private key in your login Keychain and prints the public key:
 
    ```sh
@@ -147,13 +156,15 @@ Releases are built by hand on the maintainer's Mac and published on GitHub Relea
    .build/artifacts/sparkle/Sparkle/bin/generate_keys
    ```
 
-3. **Back up the update key** next to the `.p12`, then delete the exported file:
+3. **Back up the update key.** Export it to a file outside this repository, add that file to your password manager next to the `.p12`, then delete it:
 
    ```sh
-   .build/artifacts/sparkle/Sparkle/bin/generate_keys -x sparkle-private-key
+   .build/artifacts/sparkle/Sparkle/bin/generate_keys -x ~/Desktop/dictate-sparkle-private-key
+   # add the file to your password manager, then:
+   rm ~/Desktop/dictate-sparkle-private-key
    ```
 
-   If it's lost, installed copies can never be updated again. If it leaks, anyone could sign updates. On a new Mac, import it with `generate_keys -f sparkle-private-key`.
+   Never export it inside the repository. If it's lost, installed copies can never be updated again. If it leaks, anyone could sign updates. On a new Mac, save the backup to a file outside the repository, import it with `generate_keys -f <that file>`, and delete the file.
 4. **Give the build the public key.** Put it in `sparkle-public-key.txt` at the top of the repository (one line, ignored by git), or export `SPARKLE_PUBLIC_KEY` instead. `generate_keys -p` prints it again. Builds with the key get the update feed; builds without it don't.
 5. **Make the repository public**, so the app can download `appcast.xml` and `Dictate.zip` from the latest release.
 
@@ -161,7 +172,7 @@ The first published release must already have the key: copies built without it n
 
 ### Each release
 
-1. Commit and push. The build number (what Sparkle compares) is the commit count, so each release must come from a later commit than the last.
+1. Commit and push. The build number (what Sparkle compares) is the commit count, so each release must come from a later commit than the last: `build.sh` refuses a build number that isn't higher than the newest one in `releases/appcast.xml`, and refuses to run with uncommitted or untracked files.
 2. Optional: write release notes in `releases/Dictate.md`. They appear in the update window. Rewrite or delete the file before the next release.
 3. Build:
 
@@ -169,7 +180,7 @@ The first published release must already have the key: copies built without it n
    ./build.sh release 0.9.1
    ```
 
-   This builds and signs the app, zips it to `releases/Dictate.zip`, signs the zip with the private key from your Keychain (or from the file in `SPARKLE_PRIVATE_KEY_FILE`) and adds it to `releases/appcast.xml`. It publishes nothing: it prints the `gh release create` command to run.
+   This builds and signs the app, zips it to `releases/Dictate.zip`, signs the zip with the private key from your Keychain (or from the file named in `SPARKLE_PRIVATE_KEY_FILE`, which must be outside the repository) and adds it to `releases/appcast.xml`. It publishes nothing: it prints the `gh release create` command to run.
 4. Test `releases/Dictate.zip`: install it over the previous version and check that it updates and keeps its permissions.
 5. Publish by running the printed command, or with `./build.sh release 0.9.1 --publish`, which builds again, checks the repository is public and the commit is pushed, and asks before it publishes.
 
