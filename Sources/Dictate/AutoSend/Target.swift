@@ -27,7 +27,8 @@ extension App {
     }
 
     /// Pastes into the dictation's app, bringing it to the front first if it isn't (waiting up to 0.5 s).
-    /// If it has quit, the text goes to the clipboard instead. Returns once this paste has restored the
+    /// If it has quit, or won't come to the front, the text goes to the clipboard instead (with a beep in
+    /// that case): never into whatever app is in front. Returns once this paste has restored the
     /// clipboard, so the next paste can't overlap it.
     @MainActor func paste(_ text: String, into t: Target) async {
         guard let app = NSRunningApplication(processIdentifier: t.pid), !app.isTerminated else {
@@ -38,7 +39,12 @@ extension App {
         if !app.isActive {
             app.activate()
             for _ in 0..<10 where !app.isActive { try? await Task.sleep(for: .milliseconds(50)) }
-            if !app.isActive { log("target not brought to front") }
+            guard app.isActive else {
+                Paster.copy(text)
+                Sounds.beep()
+                log("target not brought to front; copied")
+                return
+            }
         }
         await Paster.paste(text, enter: pressEnterAfterPaste(t), typingFallback: Store.shared.settings.typingFallback)
     }
