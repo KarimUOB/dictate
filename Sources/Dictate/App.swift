@@ -60,6 +60,7 @@ struct Job {
     lazy var parakeet = ParakeetEngine(model: Store.shared.settings.parakeetModel) // lazy: Store loads at launch
     var parakeetPrep: Task<Void, Never>? // its setup and retries; a model switch cancels them
     let arabicEngine = ArabicEngine()
+    var arabicPrep: Task<Void, Never>? // its setup and retries; a new setup replaces them
     let setup = SetupStatus()
     var statusItem: NSStatusItem!
     var tap: CFMachPort?
@@ -102,6 +103,7 @@ struct Job {
         DispatchQueue.global(qos: .utility).async {
             SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "dictate-t3-token"] as CFDictionary)
         }
+        installMainMenu()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let menu = NSMenu(); menu.delegate = self; statusItem.menu = menu
         updateIcon()
@@ -525,28 +527,34 @@ struct Job {
             try await engine.prepare { @Sendable p in // called off the main thread
                 Task { @MainActor in if self?.parakeet.model == model { self?.setup.progress(\.parakeet, p) } }
             }
-        }, then: { self.setup.parakeet = .ready; self.refreshBoosting() }, failed: { self.setup.parakeet = .failed })
+        }, starting: { self.setup.parakeet = .preparing(nil) },
+           then: { self.setup.parakeet = .ready; self.refreshBoosting() }, failed: { self.setup.parakeet = .failed })
     }
 
     /// Sets up Arabic in the background, with its progress in Settings; the first time, this downloads
     /// Apple's Arabic model.
     func prepareArabic(retry: Bool = true) {
+        arabicPrep?.cancel() // one retry loop at a time (a download in progress is joined, not restarted)
         guard !arabicEngine.isReady else { setup.arabic = .ready; return }
         setup.arabic = .preparing(nil)
-        prepareWithRetry("arabic", retry: retry, { [weak self, arabicEngine] in
+        arabicPrep = prepareWithRetry("arabic", retry: retry, { [weak self, arabicEngine] in
             try await arabicEngine.prepare { @Sendable p in Task { @MainActor in self?.setup.progress(\.arabic, p) } }
-        }, then: { self.setup.arabic = .ready }, failed: { self.setup.arabic = .failed })
+        }, starting: { self.setup.arabic = .preparing(nil) },
+           then: { self.setup.arabic = .ready }, failed: { self.setup.arabic = .failed })
     }
 
     /// Runs `prepare`; on failure logs the error kind, runs `failed` and, with `retry`, tries again after 60 s,
-    /// then after 5 minutes. `then` runs on the main thread once it succeeds. Cancelling the task stops it.
+    /// then after 5 minutes. `starting` runs before each attempt, `then` once one succeeds, all on the main
+    /// thread. Cancelling the task stops it.
     @discardableResult
     private func prepareWithRetry(_ name: String, retry: Bool = true, _ prepare: @escaping () async throws -> Void,
-                                  then ready: @escaping () -> Void = {}, failed: @escaping () -> Void = {}) -> Task<Void, Never> {
+                                  starting: @escaping () -> Void = {}, then ready: @escaping () -> Void = {},
+                                  failed: @escaping () -> Void = {}) -> Task<Void, Never> {
         Task { @MainActor in
             for delay in retry ? [0, 60, 300] : [0] {
                 try? await Task.sleep(for: .seconds(delay))
                 if Task.isCancelled { return }
+                starting()
                 let t0 = Date()
                 do {
                     try await prepare()

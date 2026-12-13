@@ -88,12 +88,14 @@ struct CleanupPage: View {
             customDraft = model.wrappedValue
         } else {
             showCustom = false
+            customDraft = tag // a focus change in the field as it goes must not put the old custom id back
             model.wrappedValue = tag
         }
     }
 
     /// The typed id becomes the model when it is set (each change restarts the waiting CLI, so not per keystroke).
     private func applyCustom() {
+        guard isCustom else { return } // a listed model was picked meanwhile
         let id = customDraft.trimmingCharacters(in: .whitespaces)
         if !id.isEmpty && id != model.wrappedValue { model.wrappedValue = id }
     }

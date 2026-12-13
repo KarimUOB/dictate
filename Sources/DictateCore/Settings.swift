@@ -130,6 +130,49 @@ public extension Settings {
     }
 }
 
+/// Why a file can't be imported as settings.
+public enum SettingsFileError: Error, Equatable { case notSettings }
+
+public extension Settings {
+    /// Marks a file Dictate wrote, so an import can tell it from any other JSON.
+    static let formatKey = "dictateSettingsVersion"
+
+    /// settings.json and exports: the settings plus the format marker, pretty-printed with sorted keys.
+    func fileData() throws -> Data {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try enc.encode(Marked(settings: self))
+    }
+
+    /// An imported file: a JSON object with the marker, or with at least one settings key (a file from before
+    /// the marker), read as leniently as settings.json. Anything else, even `{}`, throws `notSettings`
+    /// instead of resetting every setting to its default.
+    static func fromFile(_ data: Data) throws -> Settings {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              object[formatKey] != nil || object.keys.contains(where: knownKeys.contains) else { throw SettingsFileError.notSettings }
+        return try JSONDecoder().decode(Settings.self, from: data)
+    }
+
+    /// The keys settings.json can hold: the property names (the coding keys are synthesized from them).
+    private static let knownKeys = Set(Mirror(reflecting: Settings()).children.compactMap(\.label))
+}
+
+/// The settings with the format marker added beside them.
+private struct Marked: Encodable {
+    let settings: Settings
+    struct Key: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+        init(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
+    func encode(to encoder: Encoder) throws {
+        try settings.encode(to: encoder)
+        var c = encoder.container(keyedBy: Key.self) // the same JSON object the settings went into
+        try c.encode(1, forKey: Key(stringValue: Settings.formatKey))
+    }
+}
+
 /// One element of a list in settings.json: nil when it can't be read (e.g. an action from a newer version).
 private struct Lossy<T: Decodable>: Decodable {
     let value: T?

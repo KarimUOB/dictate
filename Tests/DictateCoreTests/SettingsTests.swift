@@ -40,6 +40,26 @@ import Testing
         #expect(try decode(#"{"shortcuts":[]}"#).shortcuts.isEmpty)
     }
 
+    @Test func importRefusesFilesThatArentSettings() {
+        for json in ["{}", #"{"name":"left-pad","version":"1.0.0"}"#, "[1,2]", "not json"] {
+            #expect(throws: SettingsFileError.notSettings, "\(json)") { try Settings.fromFile(Data(json.utf8)) }
+        }
+    }
+
+    @Test func importAcceptsTheMarkerOrAKnownKey() throws {
+        #expect(try Settings.fromFile(Data(#"{"dictateSettingsVersion":1}"#.utf8)) == .defaults)
+        #expect(try Settings.fromFile(Data(#"{"sounds":false}"#.utf8)).sounds == false) // a file from before the marker
+    }
+
+    @Test func exportWritesTheMarkerAndReadsBack() throws {
+        var s = Settings.defaults
+        s.translateTo = "French"
+        let data = try s.fileData()
+        let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(object["dictateSettingsVersion"] as? Int == 1)
+        #expect(try Settings.fromFile(data) == s)
+    }
+
     @Test func roundTripKeepsEveryField() throws {
         var s = Settings.defaults
         s.shortcuts = [.init(trigger: .key(code: 49, modifiers: 1 << 20), action: .translate, mode: .hold),

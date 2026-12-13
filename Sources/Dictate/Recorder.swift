@@ -5,7 +5,8 @@ import CoreAudio
 // MARK: - Recorder (16 kHz mono Float32)
 
 final class Recorder {
-    private let engine = AVAudioEngine()
+    private var engine = AVAudioEngine()
+    private var engineDevice: AudioDeviceID? // the input `engine` was pointed at; nil until it has been
     private var converter: AVAudioConverter?
     private let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
     private let lock = NSLock()
@@ -13,13 +14,19 @@ final class Recorder {
     private(set) var running = false
     var onLevel: ((Float) -> Void)?
 
-    /// `micUID`: the microphone chosen in Settings (nil: the system default).
+    /// `micUID`: the microphone chosen in Settings (nil: the system default). A chosen microphone that is
+    /// gone, or gives no audio format, falls back to the system default (logged as `mic fallback`).
     func start(micUID: String?) throws {
         lock.lock(); samples.removeAll(keepingCapacity: true); lock.unlock()
+        let chosen = micUID.flatMap(Self.device(uid:))
+        if micUID != nil && chosen == nil { log("mic fallback") }
+        var fmt = use(chosen ?? Self.defaultInput())
+        if chosen != nil && (fmt.sampleRate == 0 || fmt.channelCount == 0) {
+            log("mic fallback")
+            fmt = use(Self.defaultInput())
+        }
+        guard fmt.sampleRate > 0, fmt.channelCount > 0 else { throw DictateError(description: "No microphone input") }
         let input = engine.inputNode
-        selectInput(micUID) // before reading the format, which is the device's
-        let fmt = input.outputFormat(forBus: 0)
-        guard fmt.sampleRate > 0 else { throw DictateError(description: "No microphone input") }
         converter = AVAudioConverter(from: fmt, to: target)
         input.removeTap(onBus: 0)
         input.installTap(onBus: 0, bufferSize: 4096, format: fmt) { [weak self] buf, _ in
@@ -54,20 +61,20 @@ final class Recorder {
         }
     }
 
-    /// Points the input at the chosen microphone, or at the system default when none is chosen or it is
-    /// gone (logged as `mic fallback`). Left alone when it is that device already.
-    private func selectInput(_ uid: String?) {
-        guard let unit = engine.inputNode.audioUnit else { return }
-        var device = uid.flatMap(Self.device(uid:))
-        if uid != nil && device == nil { log("mic fallback") }
-        if device == nil { device = Self.defaultInput() }
-        guard var id = device else { return }
-        let size = UInt32(MemoryLayout<AudioDeviceID>.size)
-        var current = AudioDeviceID(0), currentSize = size
-        if AudioUnitGetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &current, &currentSize) == noErr,
-           current == id { return }
-        let err = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &id, size)
-        if err != noErr { log("mic select failed (\(err))") }
+    /// Points the input at `device` and returns the input's format, read after the switch. A device other
+    /// than last time gets a fresh engine: a used engine keeps its old formats after a switch, and a tap
+    /// installed with a stale format raises an exception. nil (no input device at all) changes nothing.
+    private func use(_ device: AudioDeviceID?) -> AVAudioFormat {
+        if var id = device, id != engineDevice {
+            engine = AVAudioEngine()
+            engineDevice = nil
+            if let unit = engine.inputNode.audioUnit {
+                let err = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
+                                               &id, UInt32(MemoryLayout<AudioDeviceID>.size))
+                if err == noErr { engineDevice = id } else { log("mic select failed (\(err))") }
+            }
+        }
+        return engine.inputNode.outputFormat(forBus: 0)
     }
 
     private static func device(uid: String) -> AudioDeviceID? {

@@ -16,11 +16,17 @@ import Foundation
         }
         let fm = FileManager.default
         let hadFile = fm.fileExists(atPath: url.path)
+        var keptAside = true
         if hadFile { // kept as settings.json.bad (replacing an older one), so nothing is lost
             let bad = appSupport.appendingPathComponent("settings.json.bad")
             try? fm.removeItem(at: bad)
-            do { try fm.moveItem(at: url, to: bad) } catch { log("settings.json.bad move failed: \(errorKind(error))") }
-            log("settings.json unreadable; moved to settings.json.bad, rebuilding it")
+            do {
+                try fm.moveItem(at: url, to: bad)
+                log("settings.json unreadable; moved to settings.json.bad, rebuilding it")
+            } catch {
+                keptAside = false
+                log("settings.json unreadable and can't be moved aside (\(errorKind(error))); not overwriting it")
+            }
         }
         // First run: carry over the UserDefaults the app used before settings.json existed.
         let ud = UserDefaults.standard
@@ -29,7 +35,7 @@ import Foundation
         settings = .migrated(existingUser: existing, oldCleanup: ud.object(forKey: "cleanup") as? Bool,
                              oldAutoSend: ud.object(forKey: "autoSend") as? Bool, t3Port: Self.t3Port())
         log("settings migrated (existing user: \(existing))")
-        save()
+        if keptAside { save() } // else the unreadable original stays as it is
     }
 
     /// T3 Code's local server port, for migrating its web address: server-runtime.json, or 3773.
@@ -43,9 +49,10 @@ import Foundation
 
     func export(to dest: URL) throws { try write(to: dest) }
 
-    /// Replaces the current settings (and saves them). Throws if the file is not a settings file.
+    /// Replaces the current settings (and saves them). Throws if the file is not a settings file
+    /// (`Settings.fromFile`): any other JSON would otherwise reset everything to the defaults.
     func `import`(from src: URL) throws {
-        settings = try JSONDecoder().decode(DictateCore.Settings.self, from: Data(contentsOf: src))
+        settings = try DictateCore.Settings.fromFile(Data(contentsOf: src))
     }
 
     private func save() {
@@ -56,8 +63,6 @@ import Foundation
     }
 
     private func write(to dest: URL) throws {
-        let enc = JSONEncoder()
-        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try enc.encode(settings).write(to: dest, options: .atomic)
+        try settings.fileData().write(to: dest, options: .atomic)
     }
 }

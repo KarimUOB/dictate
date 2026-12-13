@@ -77,6 +77,31 @@ extension App {
         menu.addItem(item("Quit Dictate", #selector(quit)))
     }
 
+    /// The app's main menu. Never shown (Dictate has no Dock icon or menu bar of its own), but its key
+    /// equivalents are what make ⌘Q and ⌘Z ⇧⌘Z ⌘X ⌘C ⌘V ⌘A work in Dictate's windows. Edit actions go to
+    /// the first responder (the focused text field).
+    func installMainMenu() {
+        let appMenu = NSMenu()
+        appMenu.addItem(NSMenuItem(title: "Quit Dictate", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(NSMenuItem(title: "Undo", action: Selector(("undo:")), keyEquivalent: "z"))
+        let redo = NSMenuItem(title: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(redo)
+        edit.addItem(.separator())
+        edit.addItem(NSMenuItem(title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
+        edit.addItem(NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        edit.addItem(NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        edit.addItem(NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+        let main = NSMenu()
+        for (title, submenu) in [("Dictate", appMenu), ("Edit", edit)] {
+            let top = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            top.submenu = submenu
+            main.addItem(top)
+        }
+        NSApp.mainMenu = main
+    }
+
     func item(_ t: String, _ s: Selector) -> NSMenuItem {
         let m = NSMenuItem(title: t, action: s, keyEquivalent: ""); m.target = self; return m
     }
