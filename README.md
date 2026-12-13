@@ -2,7 +2,7 @@
 
 Dictation for the whole Mac. Press a key, speak, and your words are pasted into the app you're using.
 
-- **On this Mac.** Speech is turned into text on your Mac, by NVIDIA's Parakeet model on the Neural Engine, or by Apple's own on-device speech recognition. Your voice is never uploaded.
+- **On this Mac.** Speech is turned into text on your Mac, by NVIDIA's Parakeet model on the Neural Engine, by Cohere Transcribe Nano (14 languages, Arabic among them), or by Apple's own on-device speech recognition. Your voice is never uploaded.
 - **Optional AI cleanup.** If you use Claude Code or Codex, Dictate can tidy each dictation through your own login: fillers out, self-corrections applied, punctuation in. It's off until you turn it on.
 - **Small and quiet.** A native Swift menu-bar app. No account, no subscription, no word limits, and no pop-ups while you work.
 
@@ -124,9 +124,10 @@ The models aren't part of the app. Dictate downloads the ones you use from Huggi
 | [Parakeet TDT 0.6B v3](https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml) | Transcription in 25 European languages | CC-BY-4.0 ([NVIDIA's model card](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3)) |
 | [Parakeet Unified 0.6B](https://huggingface.co/FluidInference/parakeet-unified-en-0.6b-coreml) | English transcription (optional) | NVIDIA Open Model License ([NVIDIA's model card](https://huggingface.co/nvidia/parakeet-unified-en-0.6b), [licence](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/)) |
 | [Parakeet CTC 110M](https://huggingface.co/FluidInference/parakeet-ctc-110m-coreml) | Dictionary boosting | CC-BY-4.0 ([NVIDIA's model card](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m)) |
+| [Cohere Transcribe 2.0 Nano](https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml) | Transcription in 14 languages, and Arabic (optional) | Apache-2.0 ([Cohere's model card](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano)) |
 | [Silero VAD](https://huggingface.co/FluidInference/silero-vad-coreml) | Finding pauses, for live words | MIT |
 
-The Parakeet models are by NVIDIA, converted to Core ML by FluidInference. Arabic and the no-download option use Apple's own on-device speech recognition, which macOS downloads and manages.
+The Parakeet models are by NVIDIA and Cohere Transcribe is by Cohere, converted to Core ML by FluidInference. The no-download option, and Arabic unless you choose Cohere for it, use Apple's own on-device speech recognition, which macOS downloads and manages.
 
 ## Building from source
 
@@ -190,4 +191,4 @@ The first published release must already have the key: copies built without it n
 
 Dictate is released under the [MIT License](LICENSE).
 
-It uses [FluidAudio](https://github.com/FluidInference/FluidAudio) (Apache 2.0) for Parakeet and voice activity detection, and [Sparkle](https://sparkle-project.org) (MIT) for updates. The speech models have their own licences, listed above.
+It uses [FluidAudio](https://github.com/FluidInference/FluidAudio) (Apache 2.0) for Parakeet, Cohere Transcribe and voice activity detection, and [Sparkle](https://sparkle-project.org) (MIT) for updates. The speech models have their own licences, listed above.

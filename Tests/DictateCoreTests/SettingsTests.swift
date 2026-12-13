@@ -24,6 +24,31 @@ import Testing
         #expect(s.sounds == false)
     }
 
+    @Test func fileFromBeforeModelChoicesKeepsParakeetV2AndAppleArabic() throws {
+        let s = try decode(#"{"engine":"parakeet","parakeetModel":"tdt-v2","arabicEnabled":true,"arabicActive":true}"#)
+        #expect(s.dictationModel == .parakeet("tdt-v2"))
+        #expect(s.arabicModel == .apple)
+        #expect(s.arabicEnabled && s.arabicActive)
+    }
+
+    @Test func cohereAndUnknownArabicModelDecode() throws {
+        #expect(try decode(#"{"engine":"cohere","arabicModel":"cohere"}"#).dictationModel == .cohere)
+        #expect(try decode(#"{"engine":"cohere","arabicModel":"cohere"}"#).arabicModel == .cohere)
+        #expect(try decode(#"{"arabicModel":"future"}"#).arabicModel == .apple)
+    }
+
+    @Test func dictationModelSetsEngineAndParakeetModel() {
+        var s = Settings.defaults
+        s.dictationModel = .parakeet("tdt-v3")
+        #expect(s.engine == .parakeet && s.parakeetModel == "tdt-v3")
+        s.dictationModel = .cohere
+        #expect(s.engine == .cohere && s.parakeetModel == "tdt-v3") // Parakeet keeps its model for later
+        s.dictationModel = .apple
+        #expect(s.engine == .apple && s.dictationModel == .apple)
+        s.dictationModel = .parakeet("tdt-v2")
+        #expect(s.dictationModel == .parakeet("tdt-v2"))
+    }
+
     @Test func unknownShortcutDropsOnlyThatShortcut() throws {
         let s = try decode(#"{"shortcuts":[{"trigger":{"fn":{}},"action":"future","mode":"tap"},"#
             + #"{"trigger":{"mouse":{"button":4}},"action":"edit","mode":"hold"}]}"#)
@@ -71,6 +96,7 @@ import Testing
         s.boostVocabulary = false
         s.arabicEnabled = true
         s.arabicActive = true
+        s.arabicModel = .cohere
         s.cleanupEnabled = true
         s.provider = .codex
         s.claudeModel = "claude-x"

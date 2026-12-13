@@ -3,12 +3,12 @@ public enum EngineChoice: Equatable, Sendable { case base(Engine), arabic, none 
 
 /// Which transcriber a dictation uses.
 public enum EngineSelector {
-    /// The preferred engine if it is ready, else the other one if that is ready, else nil.
-    /// Parakeet's download can fail or still be running, and Apple's model can be missing,
-    /// so a dictation still gets transcribed by whichever engine works.
-    public static func choose(preferred: Engine, parakeetReady: Bool, appleReady: Bool) -> Engine? {
-        let order: [Engine] = preferred == .parakeet ? [.parakeet, .apple] : [.apple, .parakeet]
-        return order.first { $0 == .parakeet ? parakeetReady : appleReady }
+    /// The preferred engine if it is ready, else the first ready one of Apple, Parakeet and Cohere, else nil.
+    /// A download can fail or still be running, and Apple's model can be missing, so a dictation still gets
+    /// transcribed by whichever engine works.
+    public static func choose(preferred: Engine, parakeetReady: Bool, appleReady: Bool, cohereReady: Bool = false) -> Engine? {
+        let ready: [Engine: Bool] = [.parakeet: parakeetReady, .apple: appleReady, .cohere: cohereReady]
+        return ([preferred] + [Engine.apple, .parakeet, .cohere]).first { ready[$0] == true }
     }
 
     /// An Arabic dictation gets the Arabic engine, or none while it isn't ready: Arabic speech never

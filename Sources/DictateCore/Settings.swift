@@ -1,7 +1,10 @@
 import Foundation
 
 public enum TapWhileProcessing: String, Codable, CaseIterable, Sendable { case skipCleanup, newRecording }
-public enum Engine: String, Codable, CaseIterable, Sendable { case parakeet, apple }
+/// The dictation engine. Cohere = Cohere Transcribe 2.0 Nano, 14 languages, downloaded like Parakeet.
+public enum Engine: String, Codable, CaseIterable, Sendable { case parakeet, apple, cohere }
+/// Arabic's transcriber: Apple's built-in dictation model, or Cohere (the same download as dictation's).
+public enum ArabicModel: String, Codable, CaseIterable, Sendable { case apple, cohere }
 public enum Provider: String, Codable, CaseIterable, Sendable { case claude, codex }
 public enum Effort: String, Codable, CaseIterable, Sendable { case low, medium, high }
 public enum Style: String, Codable, CaseIterable, Sendable { case standard, casual, formal, code }
@@ -31,6 +34,9 @@ public struct AppRule: Codable, Equatable, Sendable {
     }
 }
 
+/// A dictation model as Settings lists it: Apple's, a Parakeet model (its `parakeetModel` id), or Cohere.
+public enum DictationModel: Hashable, Sendable { case apple, parakeet(String), cohere }
+
 /// Everything in settings.json. The defaults are the values written here.
 public struct Settings: Codable, Equatable, Sendable {
     public var shortcuts: [ShortcutBinding] = [.init(trigger: .fn, action: .dictate, mode: .both),
@@ -41,6 +47,7 @@ public struct Settings: Codable, Equatable, Sendable {
     public var boostVocabulary = true // dictionary words boost Parakeet (extra CTC model, ~100 MB)
     public var arabicEnabled = false // "Add Arabic…" was used: the Arabic model is installed or downloading
     public var arabicActive = false // the Arabic toggle: `.dictate` uses Arabic (only while arabicEnabled)
+    public var arabicModel = ArabicModel.apple
     public var cleanupEnabled = false
     public var provider = Provider.claude
     public var claudeModel = ModelCatalog.recommendedModel(.claude)
@@ -75,6 +82,25 @@ public extension Settings {
         return t.isEmpty ? "English" : t
     }
 
+    /// `engine` and, for Parakeet, `parakeetModel` as the one choice Settings lists. Choosing Apple or
+    /// Cohere keeps `parakeetModel`, so Parakeet comes back with the model it had.
+    var dictationModel: DictationModel {
+        get {
+            switch engine {
+            case .apple: return .apple
+            case .parakeet: return .parakeet(parakeetModel)
+            case .cohere: return .cohere
+            }
+        }
+        set {
+            switch newValue {
+            case .apple: engine = .apple
+            case .parakeet(let model): engine = .parakeet; parakeetModel = model
+            case .cohere: engine = .cohere
+            }
+        }
+    }
+
     /// Each key is read on its own: a missing or unreadable one keeps its default, so files from
     /// older and newer versions still load. A new field must get a line here.
     init(from decoder: Decoder) throws {
@@ -96,6 +122,7 @@ public extension Settings {
         read(.boostVocabulary, &boostVocabulary)
         read(.arabicEnabled, &arabicEnabled)
         read(.arabicActive, &arabicActive)
+        read(.arabicModel, &arabicModel)
         read(.cleanupEnabled, &cleanupEnabled)
         read(.provider, &provider)
         read(.claudeModel, &claudeModel)

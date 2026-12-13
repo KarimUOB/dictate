@@ -305,23 +305,24 @@ private struct HomeTab: View {
 
     private var keys: [String] { store.settings.shortcuts.filter { $0.action == .dictate }.map { $0.trigger.title } }
 
-    /// The chosen engine; Parakeet's setup as the Transcription page shows it.
+    /// The chosen engine; Parakeet's or Cohere's setup as the Transcription page shows it.
     private var engine: (name: String, ready: Bool, state: String, note: String) {
-        if store.settings.engine == .apple {
+        guard let phase = setup.phase(store.settings.engine) else {
             return ("Apple", app.apple.isReady, "Setting up…", "Apple's on-device transcriber")
         }
+        let name = store.settings.engine == .cohere ? "Cohere" : "Parakeet"
         let note = "Apple's transcriber is used until it is ready"
-        switch setup.parakeet {
-        case .ready: return ("Parakeet", true, "Ready", note)
-        case .preparing(let p?): return ("Parakeet", false, "Downloading \(Int(p * 100))%", note)
-        case .preparing(nil): return ("Parakeet", false, "Setting up…", note)
-        case .failed: return ("Parakeet", false, "Couldn't set it up", note)
-        case .idle: return ("Parakeet", false, "Not set up", note)
+        switch phase {
+        case .ready: return (name, true, "Ready", note)
+        case .preparing(let p?): return (name, false, "Downloading \(Int(p * 100))%", note)
+        case .preparing(nil): return (name, false, "Setting up…", note)
+        case .failed: return (name, false, "Couldn't set it up", note)
+        case .idle: return (name, false, "Not set up", note)
         }
     }
 
     private var arabicNote: String? {
-        switch setup.arabic {
+        switch setup.arabicPhase(store.settings.arabicModel) {
         case .ready: return nil
         case .preparing(let p?): return "Downloading \(Int(p * 100))%"
         case .preparing(nil): return "Setting up…"

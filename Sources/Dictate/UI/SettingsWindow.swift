@@ -31,7 +31,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: return "sounds pill notch microphone mic mute boost quiet tap login startup paste typing"
         case .shortcuts: return "fn key hotkey keyboard record tap hold edit translate paste last arabic"
         case .permissions: return "microphone mic accessibility input monitoring fn key globe privacy security system settings"
-        case .transcription: return "parakeet apple engine model download boosting dictionary arabic recordings testing"
+        case .transcription: return "parakeet apple cohere engine model download delete disk space boosting dictionary arabic recordings testing"
         case .cleanup: return "claude codex chatgpt ai provider model effort skip short context translate script hook"
         case .vocabulary: return "dictionary words aliases spelling snippet snippets trigger"
         case .apps: return "auto-send enter style web addresses url browser safari chrome"
@@ -72,7 +72,20 @@ enum SetupPhase: Equatable {
 /// What the Transcription page shows about the models being set up.
 @MainActor final class SetupStatus: ObservableObject {
     @Published var parakeet = SetupPhase.idle
-    @Published var arabic = SetupPhase.idle
+    @Published var arabic = SetupPhase.idle // Apple's Arabic model
+    @Published var cohere = SetupPhase.idle // for dictation, Arabic or both
+
+    /// The setup of a dictation engine that downloads (Parakeet, Cohere); nil for Apple's.
+    func phase(_ engine: Engine) -> SetupPhase? {
+        switch engine {
+        case .parakeet: return parakeet
+        case .cohere: return cohere
+        case .apple: return nil
+        }
+    }
+
+    /// The setup of Arabic's model.
+    func arabicPhase(_ model: ArabicModel) -> SetupPhase { model == .cohere ? cohere : arabic }
 
     /// A progress report: kept only while that model is still preparing, in whole percent.
     func progress(_ which: ReferenceWritableKeyPath<SetupStatus, SetupPhase>, _ fraction: Double) {

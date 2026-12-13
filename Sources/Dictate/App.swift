@@ -8,8 +8,10 @@
 //   Esc while active     -> cancel the newest dictation only
 // Overlap: dictations transcribe and clean up side by side, and paste in spoken order, each into the app
 //   it was started in.
-// Transcription: Parakeet (FluidAudio) by default, Apple's on-device SpeechAnalyzer when Parakeet isn't ready.
-//   Arabic (optional, "Add Arabic" in Settings → Transcription): Apple's DictationTranscriber, never an English engine.
+// Transcription: Parakeet (FluidAudio) by default, or Cohere Transcribe Nano (FluidAudio) or Apple's on-device
+//   SpeechAnalyzer as chosen in Settings; Apple's when the chosen one isn't ready.
+//   Arabic (optional, "Add Arabic" in Settings → Transcription): Apple's DictationTranscriber or Cohere, never an
+//   English engine. Cohere is one download for both.
 // Live words (Parakeet dictations): Silero VAD cuts the recording at pauses while it records, and each chunk is
 //   transcribed and shown in the pill. Over 30 s the final text is those chunks plus the tail; otherwise the
 //   whole recording is transcribed again.
@@ -71,6 +73,9 @@ struct Job {
     var parakeetFailedAt: Date? // its last failed setup attempt
     let arabicEngine = ArabicEngine()
     var arabicPrep: Task<Void, Never>? // its setup and retries; a new setup replaces them
+    let cohere = CohereEngine() // dictation's, Arabic's or both
+    var coherePrep: Task<Void, Never>? // its setup and retries; once neither uses it, they stop
+    var cohereFailedAt: Date? // its last failed setup attempt
     let setup = SetupStatus()
     var statusItem: NSStatusItem!
     let panel = MenuPanel() // the icon's popover
@@ -162,11 +167,11 @@ struct Job {
             .map { ($0.cleanupEnabled, $0.provider, $0.claudeModel, $0.codexModel, $0.claudeEffort, $0.codexEffort) }
             .removeDuplicates { $0 == $1 }.dropFirst()
             .receive(on: RunLoop.main).sink { [weak self] _ in self?.refreshCleanup() }
-        // Settings (or an imported settings file) chose another engine or model, or added Arabic.
+        // Settings (or an imported settings file) chose another engine or model, or added Arabic or chose its model.
         engineWatch = Store.shared.$settings.map { ($0.engine, $0.parakeetModel) }.removeDuplicates { $0 == $1 }.dropFirst()
             .receive(on: RunLoop.main).sink { [weak self] _ in self?.switchEngine() }
-        arabicWatch = Store.shared.$settings.map(\.arabicEnabled).removeDuplicates().dropFirst()
-            .receive(on: RunLoop.main).sink { [weak self] on in if on { self?.prepareArabic() } else { self?.arabicPrep?.cancel() } }
+        arabicWatch = Store.shared.$settings.map { ($0.arabicEnabled, $0.arabicModel) }.removeDuplicates { $0 == $1 }.dropFirst()
+            .receive(on: RunLoop.main).sink { [weak self] _ in self?.switchArabic() }
         // First launch: no tap attempt before both permissions are given (the timer below installs it then).
         if !firstLaunch || (AXIsProcessTrusted() && CGPreflightListenEventAccess()) { installTap() }
         // Keep retrying until Accessibility is granted, so no restart is needed.
@@ -199,15 +204,20 @@ struct Job {
     /// The Arabic toggle (Settings and the panel): dictations started by `.dictate` are in Arabic while it is on.
     var arabicToggleOn: Bool { let s = Store.shared.settings; return s.arabicEnabled && s.arabicActive }
 
+    /// Arabic's chosen model is ready.
+    var arabicReady: Bool { Store.shared.settings.arabicModel == .cohere ? cohere.isReady : arabicEngine.isReady }
+
     /// `arabic`: the dictation is in Arabic (`arabicToggleOn` for `.dictate`; `.dictateArabic` always).
     /// Arabic that isn't ready beeps at once instead of recording, and its setup starts in the background.
     /// `heldBy`: the push-to-talk press it comes from.
     func startRecording(arabic: Bool, kind: Job.Kind = .dictate, heldBy: Trigger? = nil) {
         let s = Store.shared.settings
-        if arabic && !(s.arabicEnabled && arabicEngine.isReady) { // removed Arabic stays off, even if loaded
+        if arabic && !(s.arabicEnabled && arabicReady) { // removed Arabic stays off, even if loaded
             log(s.arabicEnabled ? "arabic not ready" : "arabic not added")
             // One attempt; the launch retries may have ended. Never downloads unless Arabic was added.
-            if s.arabicEnabled && !arabicEngine.isPreparing { prepareArabic(retry: false) }
+            if s.arabicEnabled && s.arabicModel == .cohere {
+                if !cohere.isPreparing { prepareCohere(retry: false) }
+            } else if s.arabicEnabled && !arabicEngine.isPreparing { prepareArabic(retry: false) }
             Sounds.beep()
             return
         }
@@ -227,7 +237,7 @@ struct Job {
             }
             let sound = Sounds.play("Tink")
             if s.muteWhileRecording { AudioMute.muteIfNeeded(after: sound) } // after the sound is heard
-            retryParakeetIfStale()
+            retryModelIfStale()
         } catch {
             log("record start failed: \(errorKind(error))")
             AudioMute.restore()
@@ -336,9 +346,9 @@ struct Job {
         do {
             do {
                 raw = try await transcribeFinal(audio, engine, transcriber, live: live)
-            } catch where engine == .base(.parakeet) && jobIndex(id) != nil && apple.isReady {
-                // Parakeet was ready but failed on this recording: try it once with Apple.
-                log("transcribe failed (parakeet): \(errorKind(error))")
+            } catch where (engine == .base(.parakeet) || engine == .base(.cohere)) && jobIndex(id) != nil && apple.isReady {
+                // Parakeet or Cohere was ready but failed on this recording: try it once with Apple.
+                log("transcribe failed (\(engine.name)): \(errorKind(error))")
                 log("fallback apple")
                 used = .base(.apple)
                 raw = try await transcribe(audio, used, apple)
@@ -576,16 +586,19 @@ struct Job {
 
     // MARK: Engines
 
-    /// Sets up Apple's transcriber (the fallback), Parakeet when it is the chosen engine, and Arabic once added.
+    /// Sets up Apple's transcriber (the fallback), Parakeet when it is the chosen engine, Arabic's model once
+    /// added, and Cohere while dictation or Arabic uses it.
     func prepareEngines() {
         prepareWithRetry("apple") { [apple] in try await apple.prepare() }
-        if Store.shared.settings.engine == .parakeet { prepareParakeet() }
-        if Store.shared.settings.arabicEnabled { prepareArabic() }
+        let s = Store.shared.settings
+        if s.engine == .parakeet { prepareParakeet() }
+        if s.arabicEnabled && s.arabicModel == .apple { prepareArabic() }
+        updateCohere()
     }
 
     /// The engine or Parakeet model changed: a new model gets a new engine (the old one's setup stops), and
-    /// Parakeet, when chosen, is set up, then boosts the dictionary. Choosing Apple stops Parakeet's setup
-    /// (choosing Parakeet again starts it again). Apple is always set up at launch.
+    /// Parakeet, when chosen, is set up, then boosts the dictionary. Choosing another engine stops Parakeet's
+    /// setup (choosing Parakeet again starts it again). Apple is always set up at launch.
     func switchEngine() {
         let s = Store.shared.settings
         if s.parakeetModel != parakeet.model {
@@ -593,6 +606,19 @@ struct Job {
             parakeet = ParakeetEngine(model: s.parakeetModel)
         }
         if s.engine == .parakeet { prepareParakeet() } else { stopParakeetSetup() }
+        updateCohere()
+    }
+
+    /// Arabic was added or removed, or given another model: that model is set up, the other's setup stops.
+    func switchArabic() {
+        let s = Store.shared.settings
+        if s.arabicEnabled && s.arabicModel == .apple { prepareArabic() } else { arabicPrep?.cancel() }
+        updateCohere()
+    }
+
+    /// Settings' and the setup window's Retry: sets up the chosen dictation model.
+    func prepareDictationModel() {
+        if Store.shared.settings.engine == .cohere { prepareCohere() } else { prepareParakeet() }
     }
 
     /// Stops Parakeet's setup in progress and its retries.
@@ -620,13 +646,42 @@ struct Job {
            failed: { self.setup.parakeet = .failed; self.parakeetFailedAt = Date() })
     }
 
-    /// At a dictation's start: Parakeet is the chosen engine but isn't ready, nothing is setting it up, and its
-    /// last attempt failed over 10 minutes ago (the launch retries have ended): one more attempt, in the background.
-    func retryParakeetIfStale() {
-        guard Store.shared.settings.engine == .parakeet, !parakeet.isReady, setup.parakeet == .failed,
-              let failed = parakeetFailedAt, Date().timeIntervalSince(failed) > 600 else { return }
-        log("parakeet: trying again")
-        prepareParakeet(retry: false)
+    /// At a dictation's start: the chosen engine is Parakeet or Cohere but isn't ready, nothing is setting it up,
+    /// and its last attempt failed over 10 minutes ago (the launch retries have ended): one more attempt, in the
+    /// background.
+    func retryModelIfStale() {
+        let engine = Store.shared.settings.engine
+        let (ready, failedAt) = engine == .cohere ? (cohere.isReady, cohereFailedAt) : (parakeet.isReady, parakeetFailedAt)
+        guard engine != .apple, !ready, setup.phase(engine) == .failed,
+              let failed = failedAt, Date().timeIntervalSince(failed) > 600 else { return }
+        log("\(engine.rawValue): trying again")
+        if engine == .cohere { prepareCohere(retry: false) } else { prepareParakeet(retry: false) }
+    }
+
+    /// Sets Cohere up while dictation or Arabic uses it (a setup in progress carries on); once neither does,
+    /// stops its setup. A loaded model stays loaded.
+    func updateCohere() {
+        let s = Store.shared.settings
+        if s.engine == .cohere || (s.arabicEnabled && s.arabicModel == .cohere) {
+            if !cohere.isPreparing { prepareCohere() }
+            return
+        }
+        coherePrep?.cancel()
+        coherePrep = nil
+        cohere.cancelPrepare()
+        setup.cohere = .idle
+    }
+
+    /// Sets up Cohere (downloading it the first time), with its progress in Settings. Also Settings' Retry: it
+    /// replaces any pending retry. `retry`: false = one attempt.
+    func prepareCohere(retry: Bool = true) {
+        coherePrep?.cancel()
+        guard !cohere.isReady else { setup.cohere = .ready; return }
+        setup.cohere = .preparing(nil)
+        coherePrep = prepareWithRetry("cohere", retry: retry, { [weak self, cohere] in
+            try await cohere.prepare { @Sendable p in Task { @MainActor in self?.setup.progress(\.cohere, p) } }
+        }, starting: { self.setup.cohere = .preparing(nil) },
+           then: { self.setup.cohere = .ready }, failed: { self.setup.cohere = .failed; self.cohereFailedAt = Date() })
     }
 
     /// Sets up Arabic in the background, with its progress in Settings; the first time, this downloads
@@ -669,22 +724,28 @@ struct Job {
         }
     }
 
-    /// The engine for this dictation. Arabic: the Arabic engine, even when it isn't ready (it then throws,
+    /// The engine for this dictation. Arabic: Arabic's chosen model, even when it isn't ready (it then throws,
     /// which beeps): Arabic speech never goes to an English engine. Otherwise the chosen engine if ready,
-    /// else the other (logged), else Apple, which finishes its setup if its model is installed (the launch
-    /// retries stop after 5 minutes).
+    /// else another ready one (logged), else Apple, which finishes its setup if its model is installed (the
+    /// launch retries stop after 5 minutes).
     func pickEngine(arabic: Bool) -> (EngineChoice, Transcriber) {
-        let preferred = Store.shared.settings.engine
-        let base = EngineSelector.choose(preferred: preferred, parakeetReady: parakeet.isReady, appleReady: apple.isReady)
-        switch EngineSelector.chooseForLanguage(arabic: arabic, arabicReady: arabicEngine.isReady, base: base) {
+        let s = Store.shared.settings
+        let base = EngineSelector.choose(preferred: s.engine, parakeetReady: parakeet.isReady, appleReady: apple.isReady,
+                                         cohereReady: cohere.isReady)
+        let arabicTranscriber: Transcriber = s.arabicModel == .cohere ? CohereTranscriber(engine: cohere, language: .arabic) : arabicEngine
+        switch EngineSelector.chooseForLanguage(arabic: arabic, arabicReady: arabicReady, base: base) {
         case .arabic:
-            return (.arabic, arabicEngine)
+            return (.arabic, arabicTranscriber)
         case .base(let engine):
-            if engine != preferred { log("fallback \(engine.rawValue)") }
-            return (.base(engine), engine == .parakeet ? parakeet : apple)
+            if engine != s.engine { log("fallback \(engine.rawValue)") }
+            switch engine {
+            case .parakeet: return (.base(engine), parakeet)
+            case .apple: return (.base(engine), apple)
+            case .cohere: return (.base(engine), CohereTranscriber(engine: cohere, language: nil))
+            }
         case .none where arabic:
             log("arabic not ready")
-            return (.arabic, arabicEngine)
+            return (.arabic, arabicTranscriber)
         case .none:
             log("no engine ready; trying apple")
             return (.base(.apple), apple)
@@ -748,7 +809,7 @@ private extension Job.Kind {
 }
 
 private extension EngineChoice {
-    /// For the log: parakeet, apple or arabic.
+    /// For the log: parakeet, apple, cohere or arabic.
     var name: String {
         switch self {
         case .base(let engine): return engine.rawValue

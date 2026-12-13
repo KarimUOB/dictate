@@ -23,6 +23,23 @@ import Testing
         #expect(EngineSelector.choose(preferred: .apple, parakeetReady: false, appleReady: false) == nil)
     }
 
+    @Test func cohereChosenWhenReady() {
+        #expect(EngineSelector.choose(preferred: .cohere, parakeetReady: true, appleReady: true, cohereReady: true) == .cohere)
+    }
+
+    @Test func cohereNotReadyFallsBackToAppleThenParakeet() {
+        #expect(EngineSelector.choose(preferred: .cohere, parakeetReady: true, appleReady: true, cohereReady: false) == .apple)
+        #expect(EngineSelector.choose(preferred: .cohere, parakeetReady: true, appleReady: false, cohereReady: false) == .parakeet)
+        #expect(EngineSelector.choose(preferred: .cohere, parakeetReady: false, appleReady: false, cohereReady: false) == nil)
+    }
+
+    @Test func cohereIsTheLastFallback() {
+        // Loaded for Arabic, it still transcribes a dictation when nothing else is ready.
+        #expect(EngineSelector.choose(preferred: .parakeet, parakeetReady: false, appleReady: false, cohereReady: true) == .cohere)
+        #expect(EngineSelector.choose(preferred: .apple, parakeetReady: false, appleReady: false, cohereReady: true) == .cohere)
+        #expect(EngineSelector.choose(preferred: .parakeet, parakeetReady: false, appleReady: true, cohereReady: true) == .apple)
+    }
+
     @Test func arabicUsedWhenToggledAndReady() {
         #expect(EngineSelector.chooseForLanguage(arabic: true, arabicReady: true, base: .parakeet) == .arabic)
         #expect(EngineSelector.chooseForLanguage(arabic: true, arabicReady: true, base: nil) == .arabic)

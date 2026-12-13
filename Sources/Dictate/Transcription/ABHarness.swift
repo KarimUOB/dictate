@@ -3,9 +3,10 @@ import FluidAudio
 import Foundation
 
 // MARK: - A/B harness (hidden): `Dictate --ab <folder>`
-// Transcribes every .wav in the folder with each Parakeet model and prints one line per file per
-// model: file, model, time, then text. Writes to stdout only, never the log; doesn't start the app.
-// Recordings come from `keepRecordingsForAB` (recordings/); models download into models/ if missing.
+// Transcribes every .wav in the folder with each Parakeet model and Cohere (detecting the language), and
+// prints one line per file per model: file, model, time, then text. Writes to stdout only, never the log;
+// doesn't start the app. Recordings come from `keepRecordingsForAB` (recordings/); models download into
+// models/ if missing.
 
 enum ABHarness {
     static func main(_ args: [String]) -> Never {
@@ -26,13 +27,15 @@ enum ABHarness {
             .filter { $0.pathExtension.lowercased() == "wav" }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
         guard !files.isEmpty else { print("no .wav files in \(dir.path)"); return }
-        var engines: [ParakeetEngine] = []
-        for id in ParakeetEngine.models {
-            let engine = ParakeetEngine(model: id)
+        var engines: [(id: String, transcriber: Transcriber)] = []
+        let cohere = CohereEngine()
+        let candidates: [(String, () async throws -> Transcriber)] = ParakeetEngine.models.map { id in
+            (id, { let e = ParakeetEngine(model: id); try await e.prepare { _ in }; return e })
+        } + [("cohere", { try await cohere.prepare { _ in }; return CohereTranscriber(engine: cohere, language: nil) })]
+        for (id, prepare) in candidates {
             let t0 = Date()
             do {
-                try await engine.prepare { _ in }
-                engines.append(engine)
+                engines.append((id, try await prepare()))
                 print(String(format: "# %@ ready in %.1fs", id, Date().timeIntervalSince(t0)))
             } catch {
                 print("# \(id) unavailable: \(errorKind(error))")
@@ -47,8 +50,8 @@ enum ABHarness {
             for engine in engines {
                 let t0 = Date()
                 let text: String
-                do { text = try await engine.transcribe(samples) } catch { text = "(failed: \(errorKind(error)))" }
-                print(String(format: "%@\t%@\t%.2fs\t%@", file.lastPathComponent, engine.model, Date().timeIntervalSince(t0), text))
+                do { text = try await engine.transcriber.transcribe(samples) } catch { text = "(failed: \(errorKind(error)))" }
+                print(String(format: "%@\t%@\t%.2fs\t%@", file.lastPathComponent, engine.id, Date().timeIntervalSince(t0), text))
             }
         }
     }

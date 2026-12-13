@@ -19,6 +19,12 @@ final class ParakeetEngine: Transcriber {
     static let models = ["tdt-v2", "tdt-v3", "unified-en"]
     static let directory = appSupport.appendingPathComponent("models", isDirectory: true)
 
+    /// A model's folder in models/, for Settings to delete; nil for an id that isn't a model.
+    static func folder(_ model: String) -> URL? {
+        let repo: Repo? = ["tdt-v2": .parakeetV2, "tdt-v3": .parakeetV3, "unified-en": .parakeetUnified][model]
+        return repo.map { directory.appendingPathComponent($0.folderName, isDirectory: true) }
+    }
+
     let model: String
     private enum Loaded { case tdt(AsrManager), unified(UnifiedAsrManager) }
     private let lock = NSLock()

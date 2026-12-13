@@ -224,25 +224,26 @@ struct OnboardingView: View {
     // MARK: Transcription and cleanup
 
     @ViewBuilder private var model: some View {
-        if store.settings.engine == .parakeet {
-            Step("waveform", "Speech Model", setup.parakeet == .ready ? .done : .todo) {
+        if let phase = setup.phase(store.settings.engine) {
+            let name = store.settings.engine == .cohere ? "Cohere" : "Parakeet"
+            Step("waveform", "Speech Model", phase == .ready ? .done : .todo) {
                 VStack(alignment: .leading, spacing: 6) {
-                    switch setup.parakeet {
-                    case .ready: Text("Parakeet is ready. It runs on this Mac.")
-                    case .failed: Text("Parakeet couldn't be downloaded.")
+                    switch phase {
+                    case .ready: Text("\(name) is ready. It runs on this Mac.")
+                    case .failed: Text("\(name) couldn't be downloaded.")
                     case .preparing(let p?):
-                        Text("Downloading Parakeet, which runs on this Mac.")
+                        Text("Downloading \(name), which runs on this Mac.")
                         HStack(spacing: 8) { ProgressView(value: p); Text("\(Int(p * 100))%").monospacedDigit() }
                     case .preparing(nil), .idle:
-                        Text("Setting up Parakeet, which runs on this Mac.")
+                        Text("Setting up \(name), which runs on this Mac.")
                         ProgressView().progressViewStyle(.linear)
                     }
-                    if setup.parakeet != .ready {
+                    if phase != .ready {
                         Button("Use Apple's transcriber instead") { store.settings.engine = .apple }.buttonStyle(.link).foregroundStyle(.tint)
                     }
                 }
             } control: {
-                if setup.parakeet == .failed { Button("Retry") { app.prepareParakeet() } }
+                if phase == .failed { Button("Retry") { app.prepareDictationModel() } }
             }
         } else {
             Step("waveform", "Speech Model", status.appleReady ? .done : .todo) {
