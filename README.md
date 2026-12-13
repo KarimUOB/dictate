@@ -47,7 +47,9 @@ Your voice never leaves your Mac: it's turned into text here.
 
 **Text goes to your own AI tool, and only when you use AI.** Dictate passes text to the `claude` or `codex` command-line tool you have installed, which sends it to Anthropic or OpenAI through **your own login**. Dictate never sees or stores an API key. Text is sent only in these cases:
 
-- **AI cleanup on** (it's off until you turn it on): each dictation's transcript, with your dictionary words and snippet names so names come out right. With **Use app context** on, also the front app's name, the text you have selected and up to 2,000 characters around the cursor, read when you start speaking, never from password fields.
+- **AI cleanup on** (it's off until you turn it on): each dictation's transcript, with your dictionary words and snippet names so names come out right. With **Use app context** on, also the front app's name, the text you have selected and up to 2,000 characters around the cursor, read when you start speaking, never from password fields (or from a field Dictate can't identify).
+
+  To read that text in Electron apps (Slack, VS Code), Dictate turns on the app's accessibility tree. It doesn't while **Use app context** is off, except for **Edit selection**, which has to read the selected text.
 - **An AI action you run**, whether cleanup is on or off:
   - **Edit selection**: the selected text and your spoken instruction;
   - **Translate**: your transcript;
@@ -95,7 +97,7 @@ Dictate opens a short checklist. Each row ticks itself when it's done.
 | **Input Monitoring** | To notice the dictation shortcut, including the fn key and mouse buttons. |
 | **Automation** (only if you add web addresses to auto-send) | To read the current browser tab's address. macOS asks the first time. |
 
-The checklist also downloads the Parakeet speech model (about 450 MB, plus about 100 MB for dictionary boosting). Until it's ready, Apple's on-device recognition is used.
+The checklist also downloads the Parakeet speech model (about 450 MB). Once your dictionary has words, dictionary boosting downloads about 100 MB more. Until the model is ready, Apple's on-device recognition is used.
 
 If you dictate with the **fn** key, set **System Settings → Keyboard → Press 🌐 key to: Do Nothing**, so macOS doesn't open its own dictation or emoji picker.
 
@@ -104,7 +106,7 @@ The default shortcuts are **fn** and the **fourth mouse button** (the back side 
 ## AI cleanup with Claude or Codex (optional)
 
 1. Install [Claude Code](https://github.com/anthropics/claude-code) or [Codex](https://github.com/openai/codex) and sign in once in Terminal (`claude` or `codex login`).
-2. In Dictate, open **Settings → Cleanup** and turn on **Clean up dictations with AI**.
+2. In Dictate, open **Settings → AI Cleanup** and turn on **Clean up dictations with AI**.
 
 Dictate looks for the tool in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `~/.claude/local`, `~/.bun/bin`, `~/.npm-global/bin` and your login shell's `PATH`. Short, clean dictations (six words or fewer) are pasted straight away without AI. If cleanup fails or takes too long, the plain transcript is pasted.
 
