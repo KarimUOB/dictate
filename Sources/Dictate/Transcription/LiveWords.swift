@@ -9,7 +9,7 @@ import Foundation
 /// main thread; `onText` gets all the words so far after each one. Recording never waits for any of it.
 /// At the end, `finish` gives the chunks plus the transcribed tail, for recordings over 30 s (`FinalText`).
 /// Each chunk is boosted (quiet speech) and dictionary-boosted the same way a whole recording is; a chunk
-/// with no speech in it (a long pause) isn't transcribed, so boosted silence can't turn into words.
+/// that is silent by VAD and by energy (a long pause) isn't transcribed, so boosted silence can't turn into words.
 actor LiveWords {
     private static let frame = VadManager.chunkSize // 4096 samples = 256 ms, Silero's frame
     private static let frameSec = Double(frame) / 16000
@@ -101,7 +101,7 @@ actor LiveWords {
             guard end > cut else { continue }
             let chunk = Array(pending[..<(end - cut)])
             pending.removeFirst(end - cut)
-            let silent = Chunker.isSilent(speechProb: probs, frameSamples: Self.frame, start: cut, end: end)
+            let silent = Chunker.isSilent(chunk, start: cut, speechProb: probs, frameSamples: Self.frame)
             cut = end
             if silent { log(String(format: "live chunk skipped (silent, %.1fs)", Double(chunk.count) / 16000)) } else { enqueue(chunk) }
         }

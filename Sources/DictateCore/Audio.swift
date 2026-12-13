@@ -15,6 +15,9 @@ public enum AudioMath {
 public enum Chunker {
     /// A frame under this speech probability is silence.
     public static let speechThreshold: Float = 0.5
+    /// A chunk whose raw samples never go above this (about −34 dBFS) has no speech in it by energy. Peak, not
+    /// RMS: a few quiet words in a long pause raise the peak but barely move the RMS.
+    public static let silencePeak: Float = 0.02
 
     /// A pause is `silenceSec` or more of frames under `threshold`; the cut goes in its middle, and only
     /// if the chunk it ends is at least `minChunk` long. A pause still running at the end of `speechProb`
@@ -57,13 +60,16 @@ public enum Chunker {
         return cuts.map { Int(($0 * frameSec * 16000).rounded()) }
     }
 
-    /// Whether the chunk `start..<end` (samples) has no speech: every frame it touches is under `threshold`.
+    /// Whether a chunk can be left out of the text: every VAD frame it touches is under `threshold` *and* its raw
+    /// samples (`chunk`, starting at sample `start`) never pass `silencePeak`. VAD alone isn't enough: it runs on
+    /// the raw audio and can miss quiet speech. A chunk without VAD frames for all of it is unknown: not silent.
     /// `speechProb` holds one probability per frame of `frameSamples`, from the recording's start.
-    public static func isSilent(speechProb: [Float], frameSamples: Int, start: Int, end: Int,
-                                threshold: Float = speechThreshold) -> Bool {
-        let lo = start / frameSamples, hi = min((end - 1) / frameSamples, speechProb.count - 1)
-        guard lo <= hi else { return true }
-        return speechProb[lo...hi].allSatisfy { $0 < threshold }
+    public static func isSilent(_ chunk: [Float], start: Int, speechProb: [Float], frameSamples: Int,
+                                threshold: Float = speechThreshold, peak: Float = silencePeak) -> Bool {
+        guard !chunk.isEmpty else { return true }
+        let lo = start / frameSamples, hi = (start + chunk.count - 1) / frameSamples
+        guard hi < speechProb.count else { return false }
+        return speechProb[lo...hi].allSatisfy { $0 < threshold } && chunk.allSatisfy { abs($0) <= peak }
     }
 }
 

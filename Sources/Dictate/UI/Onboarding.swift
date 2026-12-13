@@ -50,12 +50,18 @@ struct OnboardingView: View {
     let app: App
     @ObservedObject var setup: SetupStatus
     @ObservedObject var store = Store.shared
-    @State private var status = Status()
+    @State private var status: Status
     @State private var tryText = ""
     @FocusState private var tryFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// What the rows show that nothing publishes: read every second.
+    init(app: App, setup: SetupStatus) {
+        self.app = app
+        self.setup = setup
+        _status = State(initialValue: Self.read(app)) // the real state from the first frame: no ○ → ✓ flash
+    }
+
+    /// What the rows show that nothing publishes: read when the window opens, then every second.
     struct Status: Equatable {
         var mic = AVAuthorizationStatus.notDetermined
         var accessibility = false
@@ -97,6 +103,11 @@ struct OnboardingView: View {
     }
 
     private func poll() {
+        let s = Self.read(app)
+        if s != status { status = s }
+    }
+
+    private static func read(_ app: App) -> Status {
         var s = Status()
         s.mic = AVCaptureDevice.authorizationStatus(for: .audio)
         s.accessibility = AXIsProcessTrusted()
@@ -106,7 +117,7 @@ struct OnboardingView: View {
         s.installed = Provider.allCases.filter { WarmCLI.locate($0.rawValue) != nil }
         s.appleReady = app.apple.isReady
         s.hotkey = app.tap != nil
-        if s != status { status = s }
+        return s
     }
 
     private var usesFn: Bool { store.settings.shortcuts.contains { $0.trigger == .fn } }

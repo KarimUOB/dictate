@@ -1,4 +1,5 @@
 import DictateCore
+import Foundation
 import Testing
 
 @Suite struct AudioTests {
@@ -86,13 +87,42 @@ import Testing
         #expect(Chunker.cutPoints(speechProb: frames(20, 0.9), frameSec: frame) == [])
     }
 
-    @Test func silentChunk() {
+    /// Room noise: alternating ±0.003, well under the silence peak.
+    private func hush(_ n: Int) -> [Float] { (0..<n).map { $0 % 2 == 0 ? 0.003 : -0.003 } }
+    /// Quiet speech: a 200 Hz tone at amplitude `a`.
+    private func tone(_ n: Int, _ a: Float) -> [Float] {
+        (0..<n).map { i in a * Float(sin(2 * Double.pi * 200 * Double(i) / 16000)) }
+    }
+
+    @Test func silentChunkNeedsVADAndEnergy() {
         // Frames of 4000 samples: speech in frames 0, 1 and 5, silence in 2–4.
         let p: [Float] = [0.9, 0.9, 0.1, 0.1, 0.1, 0.9]
-        #expect(Chunker.isSilent(speechProb: p, frameSamples: 4000, start: 10_000, end: 18_000)) // frames 2–4
-        #expect(!Chunker.isSilent(speechProb: p, frameSamples: 4000, start: 6_000, end: 18_000)) // touches frame 1
-        #expect(!Chunker.isSilent(speechProb: p, frameSamples: 4000, start: 10_000, end: 20_001)) // touches frame 5
-        #expect(Chunker.isSilent(speechProb: p, frameSamples: 4000, start: 8_000, end: 20_000)) // exactly frames 2–4
+        // VAD and energy both quiet: silent.
+        #expect(Chunker.isSilent(hush(8_000), start: 10_000, speechProb: p, frameSamples: 4000)) // frames 2–4
+        #expect(Chunker.isSilent(hush(12_000), start: 8_000, speechProb: p, frameSamples: 4000)) // exactly frames 2–4
+        // A frame with speech in it: not silent, however quiet the audio.
+        #expect(!Chunker.isSilent(hush(12_000), start: 6_000, speechProb: p, frameSamples: 4000)) // touches frame 1
+        #expect(!Chunker.isSilent(hush(10_001), start: 10_000, speechProb: p, frameSamples: 4000)) // touches frame 5
+    }
+
+    @Test func quietSpeechVADMissedIsNotSilent() {
+        // VAD scores every frame low, but the audio has quiet speech in it: transcribe it.
+        let p = [Float](repeating: 0.2, count: 20)
+        #expect(!Chunker.isSilent(tone(64_000, 0.05), start: 0, speechProb: p, frameSamples: 4000))
+        // A few quiet words in a long pause still count.
+        let brief = hush(30_000) + tone(4_000, 0.05) + hush(30_000)
+        #expect(!Chunker.isSilent(brief, start: 0, speechProb: p, frameSamples: 4000))
+        #expect(Chunker.silencePeak < 0.05)
+    }
+
+    @Test func unknownIsNotSilent() {
+        let p: [Float] = [0.1, 0.1]
+        // No VAD frames yet for the chunk (or only some of them): unknown, so it is transcribed.
+        #expect(!Chunker.isSilent(hush(4_000), start: 8_000, speechProb: p, frameSamples: 4000))
+        #expect(!Chunker.isSilent(hush(8_000), start: 4_000, speechProb: p, frameSamples: 4000))
+        #expect(!Chunker.isSilent(hush(4_000), start: 0, speechProb: [], frameSamples: 4000))
+        // An empty chunk has nothing to transcribe.
+        #expect(Chunker.isSilent([], start: 4_000, speechProb: p, frameSamples: 4000))
     }
 
     @Test func thirtySecondsRetranscribesWhole() {
