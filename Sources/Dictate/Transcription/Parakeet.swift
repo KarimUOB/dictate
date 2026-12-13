@@ -22,6 +22,7 @@ final class ParakeetEngine: Transcriber {
     private enum Loaded { case tdt(AsrManager), unified(UnifiedAsrManager) }
     private let lock = NSLock()
     private var loaded: Loaded?
+    private var preparing: Task<Void, Error>? // the setup in progress: a second call joins it
     private var ctc: CtcModels?                     // the boosting model, kept while the dictionary has words
     private var boosting: VocabularyBoostingSession? // nil = transcribe without boosting
 
@@ -31,8 +32,26 @@ final class ParakeetEngine: Transcriber {
 
     /// Downloads the model into models/ unless it is there already, loads it, and runs it once on
     /// silence so the first dictation doesn't pay for Core ML's warm-up. Throws if any step fails.
+    /// A call while another is running waits for that one (one download), and gets no progress.
     func prepare(progress: @escaping (Double) -> Void) async throws {
         if isReady { return }
+        let task = lock.withLock { () -> Task<Void, Error> in
+            if let running = preparing { return running }
+            let t = Task {
+                defer { self.lock.withLock { self.preparing = nil } }
+                try await self.load(progress)
+            }
+            preparing = t
+            return t
+        }
+        try await task.value
+    }
+
+    /// Stops a setup in progress (best effort: FluidAudio stops at its next cancellation check). For an engine
+    /// that is being replaced by another model.
+    func cancelPrepare() { lock.withLock { preparing?.cancel() } }
+
+    private func load(_ progress: @escaping (Double) -> Void) async throws {
         try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
         let handler: ProgressHandler = { progress($0.fractionCompleted) }
         let engine: Loaded

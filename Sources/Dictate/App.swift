@@ -9,7 +9,7 @@
 // Overlap: dictations transcribe and clean up side by side, and paste in spoken order, each into the app
 //   it was started in.
 // Transcription: Parakeet (FluidAudio) by default, Apple's on-device SpeechAnalyzer when Parakeet isn't ready.
-//   Arabic (optional, "Add Arabic…" in the menu): Apple's DictationTranscriber, never an English engine.
+//   Arabic (optional, "Add Arabic" in Settings → Transcription): Apple's DictationTranscriber, never an English engine.
 // Cleanup: the user's own `claude` (pre-warmed `claude -p`) or `codex` login; short clean dictations skip it, and
 //   if it fails or no CLI is found, the raw transcript is pasted.
 //   With "use app context" on, the app's name, selected text and the text around the cursor (read through
@@ -48,24 +48,30 @@ struct Job {
     var context: ContextSnapshot? // read off the main thread from recording start; nil until it lands
     var task: Task<Void, Never>? // its transcription and cleanup
     var heldBy: Trigger? // the push-to-talk press that started it: that press's release stops it
+    var duration: Double? // the recording's length in seconds, once it has stopped
 }
 
-final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
+@MainActor final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let cleaners: [Provider: WarmCLI] = [.claude: WarmCLI(.claude), .codex: WarmCLI(.codex)]
     let recorder = Recorder()
     let history = History()
     let apple = AppleSpeech()
+    /// Replaced when the model changes in Settings (`switchEngine`).
     lazy var parakeet = ParakeetEngine(model: Store.shared.settings.parakeetModel) // lazy: Store loads at launch
+    var parakeetPrep: Task<Void, Never>? // its setup and retries; a model switch cancels them
     let arabicEngine = ArabicEngine()
+    let setup = SetupStatus()
     var statusItem: NSStatusItem!
     var tap: CFMachPort?
-    var dictWindow: NSWindow?
+    var settingsWindow: NSWindow?
+    let settingsNav = SettingsNavigation()
     var addWordWindow: NSWindow?
-    var shortcutWindow: NSWindow?
     var dictWatch: Any?
     var snipWatch: Any?
     var cleanupWatch: Any?
     var boostWatch: Any?
+    var engineWatch: Any?
+    var arabicWatch: Any?
     var boostTask: Task<Void, Never>?
     var boostRetry = false // the last boosting update failed: try again at the next dictation
 
@@ -121,12 +127,19 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .map { ($0.cleanupEnabled, $0.provider, $0.claudeModel, $0.codexModel, $0.claudeEffort, $0.codexEffort) }
             .removeDuplicates { $0 == $1 }.dropFirst()
             .receive(on: RunLoop.main).sink { [weak self] _ in self?.refreshCleanup() }
+        // Settings (or an imported settings file) chose another engine or model, or added Arabic.
+        engineWatch = Store.shared.$settings.map { ($0.engine, $0.parakeetModel) }.removeDuplicates { $0 == $1 }.dropFirst()
+            .receive(on: RunLoop.main).sink { [weak self] _ in self?.switchEngine() }
+        arabicWatch = Store.shared.$settings.map(\.arabicEnabled).removeDuplicates().dropFirst()
+            .receive(on: RunLoop.main).sink { [weak self] on in if on { self?.prepareArabic() } }
         installTap()
         // Keep retrying until Accessibility is granted, so no restart is needed.
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] t in
-            guard let self else { t.invalidate(); return }
-            if self.tap != nil { t.invalidate(); return }
-            if AXIsProcessTrusted() && CGPreflightListenEventAccess() { self.installTap() }
+            MainActor.assumeIsolated { // scheduled on the main run loop
+                guard let self else { t.invalidate(); return }
+                if self.tap != nil { t.invalidate(); return }
+                if AXIsProcessTrusted() && CGPreflightListenEventAccess() { self.installTap() }
+            }
         }
         log("started")
     }
@@ -135,7 +148,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Flow
 
-    /// The menu's Arabic toggle: dictations started by `.dictate` are in Arabic while it is on.
+    /// The Arabic toggle (Settings and the menu): dictations started by `.dictate` are in Arabic while it is on.
     var arabicToggleOn: Bool { let s = Store.shared.settings; return s.arabicEnabled && s.arabicActive }
 
     /// `arabic`: the dictation is in Arabic (`arabicToggleOn` for `.dictate`; `.dictateArabic` always).
@@ -149,9 +162,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSSound.beep()
             return
         }
+        let s = Store.shared.settings
         do {
-            try recorder.start()
-            let s = Store.shared.settings
+            try recorder.start(micUID: s.micDeviceUID)
             let dictation = kind == .dictate
             if dictation && s.cleanupEnabled { cleaners[s.provider]?.prewarm() } // no-op if one is waiting already
             var target = captureTarget()
@@ -229,6 +242,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let (engine, transcriber) = pickEngine(arabic: job.arabic)
         if boostRetry { refreshBoosting() }
         jobs[i].stage = .transcribing
+        jobs[i].duration = Double(samples.count) / 16000
         jobs[i].task = Task { @MainActor in await self.process(job.id, audio, engine, transcriber) }
         DispatchQueue.main.asyncAfter(deadline: .now() + transcribeDeadline(audioSeconds: Double(samples.count) / 16000)) {
             guard let i = self.jobIndex(job.id), self.jobs[i].stage == .transcribing else { return }
@@ -325,7 +339,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Dictionary aliases, then snippets.
-    private func expanded(_ text: String) -> String { Snippets.shared.expand(WordDictionary.shared.applyAliases(text)) }
+    func expanded(_ text: String) -> String { Snippets.shared.expand(WordDictionary.shared.applyAliases(text)) }
 
     /// The dictation is done: `text` pastes in its place in spoken order (`raw`: cleanup failed or was
     /// skipped), or nil drops it. Pastes whatever this unblocks. The first call per dictation wins.
@@ -351,7 +365,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             pasting = Task { @MainActor in
                 let text = await hooked.value
                 await previous?.value
-                self.history.add(Item(text: text, raw: job.raw ?? text, date: Date()))
+                self.history.add(Item(text: text, raw: job.raw ?? text, date: Date(), kind: job.kind.historyKind,
+                                      duration: job.duration))
                 await self.paste(text, into: job.target)
             }
         }
@@ -422,10 +437,51 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// provider while cleanup is on (its idle process restarts if that changed), nothing for the other (it stops).
     func refreshCleanup() {
         let s = Store.shared.settings
-        let prompt = Prompts.cleanupSystem(hints: WordDictionary.shared.promptHint() + Snippets.shared.promptHint())
+        let prompt = cleanupPrompt()
         for (p, cli) in cleaners {
             guard s.cleanupEnabled, p == s.provider else { cli.refresh(nil); continue }
             cli.refresh(cliConfig(p, systemPrompt: prompt))
+        }
+    }
+
+    /// The cleanup system prompt, with the dictionary's and the snippets' hints.
+    func cleanupPrompt() -> String {
+        Prompts.cleanupSystem(hints: WordDictionary.shared.promptHint() + Snippets.shared.promptHint())
+    }
+
+    /// History's Re-clean: cleans `raw` again with the chosen provider's CLI (whether or not cleanup is on),
+    /// then pastes it like Paste again. False when the cleanup failed (logged, kind only).
+    func reclean(_ raw: String) async -> Bool {
+        let p = Store.shared.settings.provider, started = Date()
+        let message = userMessage(CleanupInput(transcript: raw, style: .standard, context: nil))
+        do {
+            let cleaned = try await WarmCLI.runCold(p, cliConfig(p, systemPrompt: cleanupPrompt()), message: message)
+            log(String(format: "reclean (%@) %.2fs, %d -> %d chars", p.rawValue, Date().timeIntervalSince(started), raw.count, cleaned.count))
+            pasteFromSettings(expanded(cleaned))
+            return true
+        } catch {
+            log(String(format: "reclean (%@) failed: %@ after %.1fs", p.rawValue, WarmCLI.kind(error), Date().timeIntervalSince(started)))
+            return false
+        }
+    }
+
+    /// History's Paste again and Re-clean: hides Dictate so the app that was in front comes back, then pastes
+    /// there (no Enter), after any paste in progress.
+    func pasteFromSettings(_ text: String) {
+        NSApp.hide(nil)
+        let previous = pasting
+        pasting = Task { @MainActor in
+            await previous?.value
+            let me = ProcessInfo.processInfo.processIdentifier
+            for _ in 0..<10 where NSWorkspace.shared.frontmostApplication?.processIdentifier == me {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier != me else {
+                log("paste from history: no other app in front")
+                NSSound.beep()
+                return
+            }
+            await Paster.paste(text, enter: false, typingFallback: Store.shared.settings.typingFallback)
         }
     }
 
@@ -441,33 +497,67 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Sets up Apple's transcriber (the fallback), Parakeet when it is the chosen engine, and Arabic once added.
     func prepareEngines() {
         prepareWithRetry("apple") { [apple] in try await apple.prepare() }
-        if Store.shared.settings.engine == .parakeet {
-            prepareWithRetry("parakeet (\(parakeet.model))", { [parakeet] in try await parakeet.prepare { _ in } },
-                             then: { self.refreshBoosting() })
-        }
+        if Store.shared.settings.engine == .parakeet { prepareParakeet() }
         if Store.shared.settings.arabicEnabled { prepareArabic() }
     }
 
-    /// Sets up Arabic in the background; the first time, this downloads Apple's Arabic model.
-    func prepareArabic(retry: Bool = true) {
-        prepareWithRetry("arabic", retry: retry) { [arabicEngine] in try await arabicEngine.prepare { _ in } }
+    /// The engine or Parakeet model changed: a new model gets a new engine (the old one's setup stops), and
+    /// Parakeet, when chosen, is set up, then boosts the dictionary. Apple is always set up at launch.
+    func switchEngine() {
+        let s = Store.shared.settings
+        if s.parakeetModel != parakeet.model {
+            parakeetPrep?.cancel()
+            parakeet.cancelPrepare()
+            parakeet = ParakeetEngine(model: s.parakeetModel)
+            setup.parakeet = .idle
+        }
+        if s.engine == .parakeet { prepareParakeet() }
     }
 
-    /// Runs `prepare`; on failure logs the error kind and, with `retry`, tries again after 60 s, then after
-    /// 5 minutes. `then` runs on the main thread once it succeeds.
+    /// Sets up the current Parakeet model (downloading it the first time), with its progress in Settings,
+    /// then gives it the dictionary to boost. Also Settings' Retry: it replaces any pending retry.
+    func prepareParakeet() {
+        parakeetPrep?.cancel()
+        let engine = parakeet, model = parakeet.model
+        guard !engine.isReady else { setup.parakeet = .ready; return }
+        setup.parakeet = .preparing(nil)
+        parakeetPrep = prepareWithRetry("parakeet (\(model))", { [weak self] in
+            try await engine.prepare { @Sendable p in // called off the main thread
+                Task { @MainActor in if self?.parakeet.model == model { self?.setup.progress(\.parakeet, p) } }
+            }
+        }, then: { self.setup.parakeet = .ready; self.refreshBoosting() }, failed: { self.setup.parakeet = .failed })
+    }
+
+    /// Sets up Arabic in the background, with its progress in Settings; the first time, this downloads
+    /// Apple's Arabic model.
+    func prepareArabic(retry: Bool = true) {
+        guard !arabicEngine.isReady else { setup.arabic = .ready; return }
+        setup.arabic = .preparing(nil)
+        prepareWithRetry("arabic", retry: retry, { [weak self, arabicEngine] in
+            try await arabicEngine.prepare { @Sendable p in Task { @MainActor in self?.setup.progress(\.arabic, p) } }
+        }, then: { self.setup.arabic = .ready }, failed: { self.setup.arabic = .failed })
+    }
+
+    /// Runs `prepare`; on failure logs the error kind, runs `failed` and, with `retry`, tries again after 60 s,
+    /// then after 5 minutes. `then` runs on the main thread once it succeeds. Cancelling the task stops it.
+    @discardableResult
     private func prepareWithRetry(_ name: String, retry: Bool = true, _ prepare: @escaping () async throws -> Void,
-                                  then ready: @escaping () -> Void = {}) {
+                                  then ready: @escaping () -> Void = {}, failed: @escaping () -> Void = {}) -> Task<Void, Never> {
         Task { @MainActor in
             for delay in retry ? [0, 60, 300] : [0] {
                 try? await Task.sleep(for: .seconds(delay))
+                if Task.isCancelled { return }
                 let t0 = Date()
                 do {
                     try await prepare()
+                    if Task.isCancelled { return }
                     log(String(format: "%@ ready %.1fs", name, Date().timeIntervalSince(t0)))
                     ready()
                     return
                 } catch {
+                    if Task.isCancelled { return }
                     log("\(name) prepare failed: \(errorKind(error))")
+                    failed()
                 }
             }
         }
@@ -521,6 +611,16 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 log("boosting failed: \(errorKind(error))")
                 boostRetry = true
             }
+        }
+    }
+}
+
+private extension Job.Kind {
+    var historyKind: Item.Kind {
+        switch self {
+        case .dictate: return .dictation
+        case .edit: return .edit
+        case .translate: return .translate
         }
     }
 }

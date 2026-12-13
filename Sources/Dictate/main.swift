@@ -7,8 +7,10 @@ AppLogger.mirrorsToConsole = false
 
 if CommandLine.arguments.contains("--ab") { ABHarness.main(CommandLine.arguments) } // never returns
 
-let app = NSApplication.shared
-let delegate = App()
-app.delegate = delegate
-app.setActivationPolicy(.accessory)
-app.run()
+MainActor.assumeIsolated { // top-level code runs on the main thread
+    let app = NSApplication.shared
+    let delegate = App() // NSApplication holds its delegate weakly: this local keeps it alive while run() runs
+    app.delegate = delegate
+    app.setActivationPolicy(.accessory)
+    app.run()
+}

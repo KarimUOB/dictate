@@ -4,20 +4,27 @@ import Foundation
 
 // MARK: - Settings store: settings.json in appSupport, written atomically on every change.
 
-final class Store: ObservableObject {
+@MainActor final class Store: ObservableObject {
     static let shared = Store()
     private let url = appSupport.appendingPathComponent("settings.json")
-    @Published var settings: Settings { didSet { save() } }
+    @Published var settings: DictateCore.Settings { didSet { save() } }
 
     private init() {
-        if let d = try? Data(contentsOf: url), let s = try? JSONDecoder().decode(Settings.self, from: d) {
+        if let d = try? Data(contentsOf: url), let s = try? JSONDecoder().decode(DictateCore.Settings.self, from: d) {
             settings = s
             return
         }
-        if FileManager.default.fileExists(atPath: url.path) { log("settings.json unreadable; rebuilding it") }
+        let fm = FileManager.default
+        let hadFile = fm.fileExists(atPath: url.path)
+        if hadFile { // kept as settings.json.bad (replacing an older one), so nothing is lost
+            let bad = appSupport.appendingPathComponent("settings.json.bad")
+            try? fm.removeItem(at: bad)
+            do { try fm.moveItem(at: url, to: bad) } catch { log("settings.json.bad move failed: \(errorKind(error))") }
+            log("settings.json unreadable; moved to settings.json.bad, rebuilding it")
+        }
         // First run: carry over the UserDefaults the app used before settings.json existed.
         let ud = UserDefaults.standard
-        let existing = FileManager.default.fileExists(atPath: appSupport.appendingPathComponent("history.json").path)
+        let existing = hadFile || fm.fileExists(atPath: appSupport.appendingPathComponent("history.json").path)
             || ud.object(forKey: "cleanup") != nil
         settings = .migrated(existingUser: existing, oldCleanup: ud.object(forKey: "cleanup") as? Bool,
                              oldAutoSend: ud.object(forKey: "autoSend") as? Bool, t3Port: Self.t3Port())
@@ -38,7 +45,7 @@ final class Store: ObservableObject {
 
     /// Replaces the current settings (and saves them). Throws if the file is not a settings file.
     func `import`(from src: URL) throws {
-        settings = try JSONDecoder().decode(Settings.self, from: Data(contentsOf: src))
+        settings = try JSONDecoder().decode(DictateCore.Settings.self, from: Data(contentsOf: src))
     }
 
     private func save() {

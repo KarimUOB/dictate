@@ -24,6 +24,22 @@ import Testing
         #expect(s.sounds == false)
     }
 
+    @Test func unknownShortcutDropsOnlyThatShortcut() throws {
+        let s = try decode(#"{"shortcuts":[{"trigger":{"fn":{}},"action":"future","mode":"tap"},"#
+            + #"{"trigger":{"mouse":{"button":4}},"action":"edit","mode":"hold"}]}"#)
+        #expect(s.shortcuts == [.init(trigger: .mouse(button: 4), action: .edit, mode: .hold)])
+    }
+
+    @Test func unknownAppRuleDropsOnlyThatRule() throws {
+        let s = try decode(#"{"appRules":[{"bundleID":"a","name":"A","autoSend":true,"style":"future"},"#
+            + #"{"bundleID":"b","name":"B","autoSend":false,"style":"code"}]}"#)
+        #expect(s.appRules == [AppRule(bundleID: "b", name: "B", autoSend: false, style: .code)])
+    }
+
+    @Test func emptyListsStayEmpty() throws {
+        #expect(try decode(#"{"shortcuts":[]}"#).shortcuts.isEmpty)
+    }
+
     @Test func roundTripKeepsEveryField() throws {
         var s = Settings.defaults
         s.shortcuts = [.init(trigger: .key(code: 49, modifiers: 1 << 20), action: .translate, mode: .hold),

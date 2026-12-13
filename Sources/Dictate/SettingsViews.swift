@@ -1,7 +1,7 @@
 import SwiftUI
 import DictateCore
 
-// MARK: - Settings views (dictionary, snippets, add word)
+// MARK: - Vocabulary views (dictionary, snippets, add word), shown on Settings' Vocabulary page
 
 struct DictionaryView: View {
     @ObservedObject var dict = WordDictionary.shared
@@ -43,7 +43,6 @@ struct DictionaryView: View {
             Text("\(dict.entries.count)/100 words · Saved automatically").font(.caption).foregroundStyle(.secondary)
         }
         .padding(18)
-        .frame(minWidth: 560, minHeight: 420)
     }
 
     private func add() {
@@ -66,6 +65,7 @@ struct SnippetsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            Text("Snippets").font(.title2).bold()
             Text("Say the trigger phrase and Dictate types the saved text. Say it on its own to paste just the text instantly, or inside a sentence (\"here's my calendly link\").")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .top) {
@@ -142,16 +142,5 @@ struct AddWordView: View {
             d.entries.insert(DictEntry(term: t, aliases: al), at: 0)
         }
         onDone()
-    }
-}
-
-struct SettingsView: View {
-    var body: some View {
-        TabView {
-            DictionaryView().tabItem { Text("Dictionary") }
-            SnippetsView().tabItem { Text("Snippets") }
-        }
-        .padding(8)
-        .frame(minWidth: 640, minHeight: 460)
     }
 }

@@ -1,4 +1,6 @@
 import AVFoundation
+import AudioToolbox
+import CoreAudio
 
 // MARK: - Recorder (16 kHz mono Float32)
 
@@ -11,9 +13,11 @@ final class Recorder {
     private(set) var running = false
     var onLevel: ((Float) -> Void)?
 
-    func start() throws {
+    /// `micUID`: the microphone chosen in Settings (nil: the system default).
+    func start(micUID: String?) throws {
         lock.lock(); samples.removeAll(keepingCapacity: true); lock.unlock()
         let input = engine.inputNode
+        selectInput(micUID) // before reading the format, which is the device's
         let fmt = input.outputFormat(forBus: 0)
         guard fmt.sampleRate > 0 else { throw DictateError(description: "No microphone input") }
         converter = AVAudioConverter(from: fmt, to: target)
@@ -48,6 +52,42 @@ final class Recorder {
             let level = min(1, max(0, (20 * log10(max(rms, 1e-5)) + 50) / 40)) // -50 dB..-10 dB -> 0..1
             DispatchQueue.main.async { cb(level) }
         }
+    }
+
+    /// Points the input at the chosen microphone, or at the system default when none is chosen or it is
+    /// gone (logged as `mic fallback`). Left alone when it is that device already.
+    private func selectInput(_ uid: String?) {
+        guard let unit = engine.inputNode.audioUnit else { return }
+        var device = uid.flatMap(Self.device(uid:))
+        if uid != nil && device == nil { log("mic fallback") }
+        if device == nil { device = Self.defaultInput() }
+        guard var id = device else { return }
+        let size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        var current = AudioDeviceID(0), currentSize = size
+        if AudioUnitGetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &current, &currentSize) == noErr,
+           current == id { return }
+        let err = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &id, size)
+        if err != noErr { log("mic select failed (\(err))") }
+    }
+
+    private static func device(uid: String) -> AudioDeviceID? {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyTranslateUIDToDevice,
+                                                 mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var cfUID = uid as CFString
+        var id = AudioDeviceID(kAudioObjectUnknown), size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        let err = withUnsafePointer(to: &cfUID) {
+            AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address,
+                                       UInt32(MemoryLayout<CFString>.size), $0, &size, &id)
+        }
+        return err == noErr && id != kAudioObjectUnknown ? id : nil
+    }
+
+    private static func defaultInput() -> AudioDeviceID? {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice,
+                                                 mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var id = AudioDeviceID(kAudioObjectUnknown), size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        let err = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &id)
+        return err == noErr && id != kAudioObjectUnknown ? id : nil
     }
 
     func stop() -> [Float] {

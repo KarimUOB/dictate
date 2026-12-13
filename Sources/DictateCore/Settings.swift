@@ -1,12 +1,12 @@
 import Foundation
 
-public enum TapWhileProcessing: String, Codable, Sendable { case skipCleanup, newRecording }
-public enum Engine: String, Codable, Sendable { case parakeet, apple }
-public enum Provider: String, Codable, Sendable { case claude, codex }
-public enum Effort: String, Codable, Sendable { case low, medium, high }
-public enum Style: String, Codable, Sendable { case standard, casual, formal, code }
+public enum TapWhileProcessing: String, Codable, CaseIterable, Sendable { case skipCleanup, newRecording }
+public enum Engine: String, Codable, CaseIterable, Sendable { case parakeet, apple }
+public enum Provider: String, Codable, CaseIterable, Sendable { case claude, codex }
+public enum Effort: String, Codable, CaseIterable, Sendable { case low, medium, high }
+public enum Style: String, Codable, CaseIterable, Sendable { case standard, casual, formal, code }
 /// `auto` = the notch if the screen has one, else the top.
-public enum PillPosition: String, Codable, Sendable { case auto, top, bottom }
+public enum PillPosition: String, Codable, CaseIterable, Sendable { case auto, top, bottom }
 public enum Action: String, Codable, CaseIterable, Sendable { case dictate, dictateArabic, edit, translate, pasteLast }
 /// `mouse(button:)` is the 0-based button number, so 3 = mouse 4.
 public enum Trigger: Codable, Hashable, Sendable { case fn, key(code: Int, modifiers: UInt64), mouse(button: Int) }
@@ -77,7 +77,13 @@ public extension Settings {
         func read<T: Decodable>(_ key: CodingKeys, _ value: inout T) {
             if let v = try? c.decodeIfPresent(T.self, forKey: key) { value = v }
         }
-        read(.shortcuts, &shortcuts)
+        /// A list keeps the elements it can read; one that has elements but none readable keeps its default.
+        func readEach<T: Decodable>(_ key: CodingKeys, _ value: inout [T]) {
+            guard let v = try? c.decodeIfPresent([Lossy<T>].self, forKey: key) else { return }
+            let readable = v.compactMap(\.value)
+            if !readable.isEmpty || v.isEmpty { value = readable }
+        }
+        readEach(.shortcuts, &shortcuts)
         read(.tapWhileProcessing, &tapWhileProcessing)
         read(.engine, &engine)
         read(.parakeetModel, &parakeetModel)
@@ -91,7 +97,7 @@ public extension Settings {
         read(.claudeEffort, &claudeEffort)
         read(.codexEffort, &codexEffort)
         read(.skipShortDictations, &skipShortDictations)
-        read(.appRules, &appRules)
+        readEach(.appRules, &appRules)
         read(.autoSendURLs, &autoSendURLs)
         read(.useContext, &useContext)
         read(.translateTo, &translateTo)
@@ -122,4 +128,10 @@ public extension Settings {
         s.onboardingDone = true
         return s
     }
+}
+
+/// One element of a list in settings.json: nil when it can't be read (e.g. an action from a newer version).
+private struct Lossy<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
 }

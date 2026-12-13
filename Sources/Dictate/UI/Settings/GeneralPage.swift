@@ -1,0 +1,75 @@
+import AVFoundation
+import DictateCore
+import ServiceManagement
+import SwiftUI
+
+struct GeneralPage: View {
+    @ObservedObject var store = Store.shared
+    @State private var mics: [AVCaptureDevice] = []
+    @State private var login = SMAppService.mainApp.status
+    @State private var loginError: String?
+
+    var body: some View {
+        Form {
+            Section("Feedback") {
+                Toggle("Play sounds", isOn: $store.settings.sounds)
+                Picker("Pill position", selection: $store.settings.pillPosition) {
+                    Text("Automatic").tag(PillPosition.auto)
+                    Text("Top of the screen").tag(PillPosition.top)
+                    Text("Bottom of the screen").tag(PillPosition.bottom)
+                }
+                Note("Automatic grows out of the notch on screens that have one.")
+            }
+            Section("Recording") {
+                Picker("Microphone", selection: $store.settings.micDeviceUID) {
+                    Text("System default").tag(String?.none)
+                    ForEach(mics, id: \.uniqueID) { Text($0.localizedName).tag(Optional($0.uniqueID)) }
+                    if let uid = store.settings.micDeviceUID, !mics.contains(where: { $0.uniqueID == uid }) {
+                        Text("Chosen microphone (not connected)").tag(Optional(uid))
+                    }
+                }
+                Note("When the chosen microphone isn't connected, the system default is used.")
+                Toggle("Mute audio while recording", isOn: $store.settings.muteWhileRecording)
+                Toggle("Boost quiet speech", isOn: $store.settings.boostQuietSpeech)
+                Picker("Tap while processing", selection: $store.settings.tapWhileProcessing) {
+                    Text("Skip cleanup and paste raw").tag(TapWhileProcessing.skipCleanup)
+                    Text("Start a new recording").tag(TapWhileProcessing.newRecording)
+                }
+            }
+            Section("Pasting") {
+                Toggle("Type the text when an app ignores paste", isOn: $store.settings.typingFallback)
+            }
+            Section("System") {
+                Toggle("Open Dictate at login", isOn: Binding(get: { login != .notRegistered && login != .notFound }, set: setLogin))
+                if login == .requiresApproval {
+                    Note("Allow Dictate in System Settings → General → Login Items.")
+                    Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
+                }
+                if let loginError { Text(loginError).font(.callout).foregroundStyle(.red) }
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear {
+            mics = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified).devices
+            syncLogin()
+        }
+    }
+
+    private func setLogin(_ on: Bool) {
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            loginError = nil
+        } catch {
+            loginError = on ? "Couldn't add Dictate to the login items." : "Couldn't remove Dictate from the login items."
+            log("launch at login: \(errorKind(error))")
+        }
+        syncLogin()
+    }
+
+    /// Shows the real status, and keeps the setting in step with it.
+    private func syncLogin() {
+        login = SMAppService.mainApp.status
+        let on = login == .enabled
+        if store.settings.launchAtLogin != on { store.settings.launchAtLogin = on }
+    }
+}

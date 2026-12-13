@@ -1,16 +1,35 @@
+import Combine
 import Foundation
 
 // MARK: - History
 
-struct Item: Codable {
+struct Item: Codable, Identifiable {
+    /// What made it. An edit's `raw` is the spoken instruction, not a transcript to clean.
+    enum Kind: String, Codable { case dictation, edit, translate }
     let text: String
     let raw: String
     let date: Date
+    var kind = Kind.dictation
+    var duration: Double? = nil // the recording's length in seconds; nil in items saved before it was kept
+
+    var id: Date { date }
 }
 
-final class History {
+extension Item {
+    /// Items from older versions have no kind or duration: a dictation of unknown length.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        text = try c.decode(String.self, forKey: .text)
+        raw = try c.decode(String.self, forKey: .raw)
+        date = try c.decode(Date.self, forKey: .date)
+        kind = (try? c.decodeIfPresent(Kind.self, forKey: .kind)) ?? .dictation
+        duration = try? c.decodeIfPresent(Double.self, forKey: .duration)
+    }
+}
+
+final class History: ObservableObject {
     private let url = appSupport.appendingPathComponent("history.json")
-    private(set) var items: [Item] = []
+    @Published private(set) var items: [Item] = []
     init() {
         if let d = try? Data(contentsOf: url), let i = try? JSONDecoder().decode([Item].self, from: d) { items = i }
     }
