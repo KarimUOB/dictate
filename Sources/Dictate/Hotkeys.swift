@@ -110,6 +110,7 @@ extension App {
     /// finishes the recording it started. Paste last fires on `tap` and `start` only.
     func route(_ events: [PressEvent], _ t: Trigger, _ action: Action) {
         for event in events {
+            log("shortcut \(event) (\(action.rawValue))")
             switch event {
             case .tap: perform(action)
             case .start:

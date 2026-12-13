@@ -14,6 +14,7 @@ final class Recorder {
     private var samples: [Float] = []
     private var session = 0 // counts recordings, so a reader of an earlier one can't read this one
     private(set) var running = false
+    private var buffers = 0, convertErrors = 0 // for the stop log
     var onLevel: ((Float) -> Void)?
 
     /// `micUID`: the microphone chosen in Settings (nil: the system default). A chosen microphone that is
@@ -24,10 +25,10 @@ final class Recorder {
         lock.lock(); samples.removeAll(keepingCapacity: true); session += 1; let current = session; lock.unlock()
         let chosen = micUID.flatMap(Self.device(uid:))
         if micUID != nil && chosen == nil { log("mic fallback") }
-        var fmt = use(chosen ?? Self.defaultInput())
+        var fmt = use(chosen)
         if chosen != nil && (fmt.sampleRate == 0 || fmt.channelCount == 0) {
             log("mic fallback")
-            fmt = use(Self.defaultInput())
+            fmt = use(nil)
         }
         guard fmt.sampleRate > 0, fmt.channelCount > 0 else { throw DictateError(description: "No microphone input") }
         let input = engine.inputNode
@@ -38,6 +39,7 @@ final class Recorder {
         }
         engine.prepare()
         try engine.start()
+        log("mic \(Int(fmt.sampleRate)) Hz x\(fmt.channelCount)")
         running = true
         return current
     }
@@ -61,6 +63,7 @@ final class Recorder {
             if fed { status.pointee = .noDataNow; return nil }
             fed = true; status.pointee = .haveData; return buf
         }
+        lock.lock(); buffers += 1; if err != nil { convertErrors += 1 }; lock.unlock()
         guard err == nil, let ch = out.floatChannelData else { return }
         let n = Int(out.frameLength)
         let chunk = UnsafeBufferPointer(start: ch[0], count: n)
@@ -77,7 +80,10 @@ final class Recorder {
     /// Points the input at `device` and returns the input's format, read after the switch. A device other
     /// than last time gets a fresh engine: a used engine keeps its old formats after a switch, and a tap
     /// installed with a stale format raises an exception. nil (no input device at all) changes nothing.
+    /// nil: the system default, on a fresh engine left alone (setting the default device explicitly gives a
+    /// tap that never receives audio).
     private func use(_ device: AudioDeviceID?) -> AVAudioFormat {
+        if device == nil, engineDevice != nil { engine = AVAudioEngine(); engineDevice = nil }
         if var id = device, id != engineDevice {
             engine = AVAudioEngine()
             engineDevice = nil
@@ -103,14 +109,6 @@ final class Recorder {
         return err == noErr && id != kAudioObjectUnknown ? id : nil
     }
 
-    private static func defaultInput() -> AudioDeviceID? {
-        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice,
-                                                 mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        var id = AudioDeviceID(kAudioObjectUnknown), size = UInt32(MemoryLayout<AudioDeviceID>.size)
-        let err = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &id)
-        return err == noErr && id != kAudioObjectUnknown ? id : nil
-    }
-
     func stop() -> [Float] {
         if running {
             engine.inputNode.removeTap(onBus: 0)
@@ -118,6 +116,8 @@ final class Recorder {
             running = false
         }
         lock.lock(); defer { lock.unlock() }
+        log("recorded \(buffers) buffers, \(convertErrors) convert errors, \(samples.count) samples")
+        buffers = 0; convertErrors = 0
         let s = samples; samples.removeAll()
         return s
     }

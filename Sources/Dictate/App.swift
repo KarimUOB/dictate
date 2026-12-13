@@ -268,6 +268,7 @@ struct Job {
     /// Esc and the pill's X: cancel the newest dictation only. Earlier ones carry on.
     func cancelShown() {
         guard let job = jobs.last else { return }
+        log("cancelled")
         if job.stage == .recording { _ = recorder.stop(); AudioMute.restore() }
         settle(job.id, nil)
         job.task?.cancel()
@@ -298,7 +299,7 @@ struct Job {
         Sounds.play("Pop")
         let job = jobs[i]
         if let live = job.live { Task { await live.stop() } } // no more chunks; `finish` uses the ones cut
-        guard Double(samples.count) > 16000 * PressTracker.minRecording else { settle(job.id, nil); return } // too short: ignore
+        guard Double(samples.count) > 16000 * PressTracker.minRecording else { log("too short, ignored"); settle(job.id, nil); return }
         let s = Store.shared.settings
         if s.keepRecordingsForAB { saveRecordingForAB(samples, arabic: job.arabic) } // as recorded, not boosted
         let audio = s.boostQuietSpeech ? AudioMath.normalize(samples) : samples
