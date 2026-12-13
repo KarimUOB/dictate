@@ -6,3 +6,4 @@ releases/
 sparkle-public-key.txt
 *sparkle-private-key*
 *.p12
+.claude/
