@@ -61,7 +61,7 @@ struct AppsPage: View {
                     }
                 }
                 HStack {
-                    TextField("Web address", text: $newURL, prompt: Text("localhost:3773")).labelsHidden().onSubmit(addURL)
+                    TextField("Web address", text: $newURL, prompt: Text("localhost:8080")).labelsHidden().onSubmit(addURL)
                     Button("Add", action: addURL).disabled(newURL.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             } header: {

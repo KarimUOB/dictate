@@ -45,7 +45,7 @@ public enum ModelCatalog {
 
     public static func recommendedEffort(_ p: Provider) -> Effort {
         switch p {
-        case .claude: return .low // provisional: Karim picks low or medium from the A/B
+        case .claude: return .low // cleanup is a quick, well-scoped rewrite: low keeps it fast
         case .codex: return .low // OpenAI's docs: low suits quick, well-scoped tasks
         }
     }

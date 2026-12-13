@@ -2,9 +2,9 @@ import AVFoundation
 import Speech
 
 // MARK: - Arabic (optional, "Add Arabic…"): Apple's on-device DictationTranscriber for ar-SA.
-// SpeechTranscriber has no Arabic, so this is the older dictation model. Provisional pick: FluidAudio's
-// Cohere model is the other candidate (Karim's A/B). A replacement keeps `isReady`, `prepare(progress:)`
-// and `transcribe`; the app uses nothing else.
+// SpeechTranscriber has no Arabic, so this is the older dictation model, which runs on device with no
+// extra download beyond Apple's own. Another engine can replace it by keeping `isReady`,
+// `prepare(progress:)` and `transcribe`; the app uses nothing else.
 
 final class ArabicEngine: Transcriber {
     private struct Setup { let locale: Locale; let format: AVAudioFormat }

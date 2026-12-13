@@ -188,7 +188,6 @@ final class IslandPanel: NSPanel {
                 rebuild(); place(); panel.orderFrontRegardless()
                 log("pill rebuilt: was off the active Space")
             }
-            log("pill show \(job.stage) frame=\(panel.frame) visible=\(panel.isVisible) onActiveSpace=\(panel.isOnActiveSpace) occl=\(panel.occlusionState.contains(.visible))")
             let token = hideToken // a hide in this same turn must not be undone: it would re-present the pill
             DispatchQueue.main.async { if self.hideToken == token { self.model.presented = true } } // after the shrunk state is drawn: it grows
         } else {

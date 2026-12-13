@@ -49,7 +49,7 @@ public struct Settings: Codable, Equatable, Sendable {
     public var codexEffort = ModelCatalog.recommendedEffort(.codex)
     public var skipShortDictations = true
     public var appRules: [AppRule] = []
-    public var autoSendURLs: [String] = [] // "host:port", e.g. "localhost:3773"
+    public var autoSendURLs: [String] = [] // "host:port", e.g. "localhost:8080"
     public var useContext = true
     public var translateTo = "English"
     public var muteWhileRecording = true
