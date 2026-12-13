@@ -26,9 +26,10 @@ extension App {
         onboardingWindow?.makeKeyAndOrderFront(nil)
     }
 
-    /// The setup window closed: it isn't shown at launch again.
+    /// The setup window closed: it isn't shown at launch again. Not when the app is quitting (macOS quits it
+    /// to apply Input Monitoring), so setup carries on at the next launch.
     func onboardingClosed() {
-        if !Store.shared.settings.onboardingDone {
+        if !terminating && !Store.shared.settings.onboardingDone {
             Store.shared.settings.onboardingDone = true
             log("setup done")
         }

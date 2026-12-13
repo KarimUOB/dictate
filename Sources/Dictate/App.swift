@@ -179,7 +179,17 @@ struct Job {
         }
         Updater.start() // a no-op in builds without the update feed
         log("started")
-        if firstLaunch { openOnboarding() }
+        // Also when a permission is still missing: macOS quits the app after Input Monitoring is granted.
+        let missing = !AXIsProcessTrusted() || !CGPreflightListenEventAccess()
+            || AVCaptureDevice.authorizationStatus(for: .audio) != .authorized
+        if firstLaunch || missing { openOnboarding() }
+    }
+
+    /// Set before AppKit closes the windows on quit, so the setup window closing then isn't "setup done".
+    var terminating = false
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        terminating = true
+        return .terminateNow
     }
 
     func applicationWillTerminate(_ n: Notification) { AudioMute.restore() }
