@@ -5,21 +5,19 @@ import SwiftUI
 extension App {
     // MARK: Icon & panel
 
-    /// The menu-bar icon shows the newest dictation's stage; the panel (MenuPanel.swift) shows it too.
+    /// The menu-bar icon (MenuBarIcon.swift) shows the newest dictation's stage; while recording its waveform
+    /// follows the voice. The panel (MenuPanel.swift) shows the stage too.
     func updateIcon() {
         DispatchQueue.main.async {
             let stage = self.jobs.last?.stage
-            let name: String
+            let button = self.statusItem.button
+            MenuBarIcon.follow(stage == .recording ? self.pill.model.$levels : nil, on: button)
             switch stage {
-            case nil: name = "mic"
-            case .recording: name = "mic.fill"
-            case .transcribing: name = "waveform"
-            case .cleaning: name = "sparkles"
+            case nil: button?.image = MenuBarIcon.image(.outline)
+            case .recording: button?.image = MenuBarIcon.image(.solid(levels: nil))
+            case .transcribing, .cleaning: button?.image = MenuBarIcon.image(.dots)
             }
-            let img = NSImage(systemSymbolName: name, accessibilityDescription: "Dictate")
-            img?.isTemplate = true
-            self.statusItem.button?.image = img
-            self.statusItem.button?.appearsDisabled = false
+            button?.appearsDisabled = false
             self.panel.stage = stage
         }
     }

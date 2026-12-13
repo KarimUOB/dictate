@@ -142,7 +142,7 @@ struct PanelView: View {
     var body: some View {
         VStack(spacing: 14) {
             VStack(spacing: 6) {
-                Image(systemName: "waveform.circle.fill").font(.system(size: 34)).symbolRenderingMode(.hierarchical)
+                Image(nsImage: MenuBarIcon.image(.outline)).resizable().frame(width: 22, height: 22).frame(width: 34, height: 34).background(Color.primary.opacity(0.25), in: Circle())
                     .accessibilityLabel("Dictate")
                 Text(status).font(.callout).foregroundStyle(.secondary)
             }

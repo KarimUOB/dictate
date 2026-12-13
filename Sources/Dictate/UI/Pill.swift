@@ -2,25 +2,27 @@ import AppKit
 import DictateCore
 import SwiftUI
 
-// MARK: - The pill: a black island (spec §4 rules 1–2)
-// On a notched screen (pill position Automatic) it grows out of the notch, sideways and down; elsewhere it
-// floats 8 pt under the menu bar, or 80 pt above the bottom of the screen. It shows the newest dictation:
-// Listening (red dot, level bars, timer), Transcribing (the bars freeze), Cleaning (a slow shimmer on the word).
-// A Parakeet dictation that has recorded 10 s grows into a card with its latest words. Shape changes spring;
-// with Reduce Motion they fade. When the dictation is done the pill shrinks away.
+// MARK: - The pill: a small glass capsule (spec §4 rules 1–2)
+// The menu-bar panel's look: translucent dark glass, a hairline border, white content. On a notched screen
+// (pill position Automatic) it floats just under the notch, centred on it; elsewhere 8 pt under the menu bar,
+// or 80 pt above the bottom of the screen. It shows the newest dictation: listening (five white dots that move
+// with the voice), transcribing (the dots rest and a slow pulse runs through them), cleaning (a slow shimmer
+// on the word). A Parakeet dictation that has recorded 10 s grows into a card with its latest words. Shape
+// changes spring; with Reduce Motion they fade and the dots follow the voice without bouncing. When the
+// dictation is done the pill shrinks away.
 // Clicks go through the panel except on the X (shown while the mouse is over the pill) and, while a dictation
 // is cleaning, its label.
 
 /// What the pill shows. Set by `Pill`, on the main thread.
 @MainActor final class PillModel: ObservableObject {
     enum State { case idle, listening, transcribing, cleaning }
-    enum Placement: Hashable { case notch(width: CGFloat, height: CGFloat), top, bottom }
+    enum Placement: Hashable { case top, bottom }
 
     @Published var state = State.idle
     @Published var liveText = ""
     @Published var levels = [CGFloat](repeating: 0, count: 12)
-    @Published var elapsed: TimeInterval = 0 // whole seconds recorded
-    @Published var label = ""
+    var elapsed: TimeInterval = 0 // whole seconds recorded (for the card; not shown, so not published)
+    @Published var label = "" // shown while cleaning; otherwise what VoiceOver reads for the dots
     @Published var skippable = false // the label skips cleanup when clicked
     @Published var live = false      // a Parakeet dictation with live words
     @Published var expanded = false  // the card with the latest words
@@ -37,7 +39,7 @@ import SwiftUI
     var labelRect = CGRect.null
     var islandRect = CGRect.null
 
-    /// Everything that changes the island's shape: a change springs (or, with Reduce Motion, fades).
+    /// Everything that changes the pill's shape: a change springs (or, with Reduce Motion, fades).
     struct Form: Hashable {
         var presented, expanded, hovered: Bool
         var state: State
@@ -73,8 +75,9 @@ final class IslandPanel: NSPanel {
 }
 
 @MainActor final class Pill {
-    /// The panel's size: room for the widest island, the card and its shadow. Transparent outside the island.
-    static let canvas = CGSize(width: 640, height: 170)
+    /// The panel's size: room for the card and its shadow. Transparent outside the pill.
+    static let canvas = CGSize(width: 400, height: 170)
+    static let topGap: CGFloat = 8     // under the menu bar, or the notch
     static let bottomGap: CGFloat = 80 // .bottom: above the bottom of the visible screen
     static let shadowRoom: CGFloat = 14
 
@@ -129,7 +132,7 @@ final class IslandPanel: NSPanel {
         return panel
     }
 
-    /// On the screen with the mouse: at the notch (Automatic, notched screen), under the menu bar, or near
+    /// On the screen with the mouse: under the notch (Automatic, notched screen), under the menu bar, or near
     /// the bottom.
     private func place() {
         let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main ?? NSScreen.screens[0]
@@ -138,25 +141,25 @@ final class IslandPanel: NSPanel {
         switch Store.shared.settings.pillPosition {
         case .auto where Self.notch(of: screen) != nil:
             let n = Self.notch(of: screen)!
-            model.placement = .notch(width: n.width, height: n.height)
-            origin = NSPoint(x: n.midX - size.width / 2, y: screen.frame.maxY - size.height)
+            model.placement = .top
+            origin = NSPoint(x: n.midX - size.width / 2, y: screen.frame.maxY - n.height - Self.topGap - size.height)
         case .bottom:
             model.placement = .bottom
             origin = NSPoint(x: vf.midX - size.width / 2, y: vf.minY + Self.bottomGap - Self.shadowRoom)
         default:
             model.placement = .top
-            origin = NSPoint(x: vf.midX - size.width / 2, y: vf.maxY - 8 - size.height)
+            origin = NSPoint(x: vf.midX - size.width / 2, y: vf.maxY - Self.topGap - size.height)
         }
         panel.setFrame(NSRect(origin: origin, size: size), display: false)
     }
 
-    /// The notch's width, height and centre, or nil for a screen without one.
-    private static func notch(of screen: NSScreen) -> (width: CGFloat, height: CGFloat, midX: CGFloat)? {
+    /// The notch's height and centre, or nil for a screen without one.
+    private static func notch(of screen: NSScreen) -> (height: CGFloat, midX: CGFloat)? {
         guard screen.safeAreaInsets.top > 0, let left = screen.auxiliaryTopLeftArea,
               let right = screen.auxiliaryTopRightArea else { return nil }
         let width = screen.frame.width - left.width - right.width
         guard width > 0 else { return nil }
-        return (width, screen.safeAreaInsets.top, screen.frame.minX + left.width + width / 2)
+        return (screen.safeAreaInsets.top, screen.frame.minX + left.width + width / 2)
     }
 
     /// Shows the newest dictation; nil shrinks the pill away.
@@ -215,7 +218,7 @@ final class IslandPanel: NSPanel {
         }
     }
 
-    /// The level bars while listening; they freeze after.
+    /// The voice levels the dots follow while listening; they rest after.
     func level(_ l: Float) {
         guard model.state == .listening else { return }
         var levels = model.levels
@@ -237,7 +240,7 @@ final class IslandPanel: NSPanel {
         if want != model.expanded { model.expanded = want }
     }
 
-    /// Shrinks the island away, then orders the panel out.
+    /// Shrinks the pill away, then orders the panel out.
     private func hide() {
         shownID = nil
         started = nil
@@ -267,7 +270,7 @@ final class IslandPanel: NSPanel {
         trackMouse()
     }
 
-    /// The X shows while the mouse is over the island; the panel takes clicks only on the X and on a
+    /// The X shows while the mouse is over the pill; the panel takes clicks only on the X and on a
     /// skippable label.
     private func trackMouse() {
         let p = canvasPoint(panel.convertPoint(fromScreen: NSEvent.mouseLocation))
@@ -301,17 +304,9 @@ struct IslandView: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     private static let space = "pill"
-    private static let labelFont = NSFont.systemFont(ofSize: 12, weight: .medium)
-    private static let timerFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-    private static let barsWidth: CGFloat = 12 * 3 + 11 * 2
     private static let cardWidth: CGFloat = 360
 
     private var spring: Animation { .spring(response: 0.3, dampingFraction: 0.75) }
-    private var listening: Bool { model.state == .listening }
-    private var notch: (width: CGFloat, height: CGFloat)? {
-        if case .notch(let w, let h) = model.placement { return (w, h) }
-        return nil
-    }
     private var bottom: Bool { model.placement == .bottom }
 
     var body: some View {
@@ -329,140 +324,58 @@ struct IslandView: View {
         .animation(reduceMotion ? nil : spring, value: model.liveText)
     }
 
-    // MARK: Island
-
+    /// The panel's glass, tinted dark so white reads on any background, with its hairline border.
     private var island: some View {
-        let shape = UnevenRoundedRectangle(topLeadingRadius: notch == nil ? 17 : 0,
-                                           bottomLeadingRadius: model.expanded ? 18 : notchRadius,
-                                           bottomTrailingRadius: model.expanded ? 18 : notchRadius,
-                                           topTrailingRadius: notch == nil ? 17 : 0, style: .continuous)
-        return VStack(alignment: .leading, spacing: 6) {
-            if notch != nil { notchRow } else { floatingRow }
+        let shape = RoundedRectangle(cornerRadius: model.expanded ? 18 : 16, style: .continuous)
+        let increased = contrast == .increased
+        return VStack(alignment: .leading, spacing: 4) {
+            row
             if model.expanded { liveLines }
         }
         .padding(.bottom, model.expanded ? 12 : 0)
-        .frame(width: islandWidth)
-        .background(shape.fill(Color.black))
-        .overlay {
-            if contrast == .increased { shape.strokeBorder(Color.white.opacity(0.6), lineWidth: 1) }
-        }
+        .frame(width: model.expanded ? Self.cardWidth : nil)
         .clipShape(shape)
-        .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
-        .scaleEffect(model.presented || notch != nil || reduceMotion ? 1 : 0.3, anchor: bottom ? .bottom : .top)
+        .background(shape.fill(Color.black.opacity(increased ? 0.6 : 0.35)))
+        .glassEffect(.regular, in: shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(increased ? 0.6 : 0.14), lineWidth: 1))
+        .environment(\.colorScheme, .dark)
+        .scaleEffect(model.presented || reduceMotion ? 1 : 0.3, anchor: bottom ? .bottom : .top)
         .opacity(model.presented ? 1 : 0)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { model.islandRect = $0 }
     }
 
-    private var notchRadius: CGFloat { notch.map { min(14, $0.height / 2) } ?? 17 }
-
-    /// nil = as wide as the row (a compact floating pill).
-    private var islandWidth: CGFloat? {
-        if let notch {
-            let row = notch.width + 2 * (model.presented ? wing : 0) + 28
-            return model.expanded ? max(row, Self.cardWidth) : row
-        }
-        return model.expanded ? Self.cardWidth : nil
-    }
-
-    // MARK: Rows
-
-    /// Floating: dot, bars, label, timer, X.
-    private var floatingRow: some View {
+    /// The dots (cleaning: the word), then the X while the mouse is over the pill.
+    private var row: some View {
         HStack(spacing: 10) {
-            dot
-            bars(maxHeight: 16)
+            if model.state == .cleaning {
+                labelView
+            } else {
+                Dots(levels: model.levels, state: model.state, reduceMotion: reduceMotion)
+                    .accessibilityElement()
+                    .accessibilityLabel(model.label)
+            }
             if model.expanded { Spacer(minLength: 8) }
-            HStack(spacing: 8) {
-                labelView
-                if listening { timer }
-                if model.hovered { closeButton }
-            }
+            if model.hovered { closeButton }
         }
         .padding(.horizontal, 14)
-        .frame(height: 34)
-    }
-
-    /// Notch: dot and bars to the left of the notch, label, timer and X to its right, both wings as wide.
-    private var notchRow: some View {
-        let height = notch?.height ?? 34, width = notch?.width ?? 0
-        return HStack(spacing: 0) {
-            HStack(spacing: 8) { dot; bars(maxHeight: min(16, height - 14)) }
-                .frame(width: model.presented ? wing : 0, alignment: .leading)
-            Color.clear.frame(width: width)
-            HStack(spacing: 8) {
-                labelView
-                if listening { timer }
-                if model.hovered { closeButton }
-            }
-            .frame(width: model.presented ? wing : 0, alignment: .trailing)
-        }
-        .padding(.horizontal, 14)
-        .frame(height: height)
-        .frame(maxWidth: .infinity) // centred on the notch when the card is wider
-        .clipped()
-    }
-
-    /// One notch wing: the wider of its two sides' contents, so the notch stays centred.
-    private var wing: CGFloat {
-        let left = 8 + 8 + Self.barsWidth
-        var right = Self.width(model.label, Self.labelFont)
-        if listening { right += 8 + Self.width(Self.clock(model.elapsed), Self.timerFont) }
-        if model.hovered { right += 8 + 16 }
-        return max(left, right)
-    }
-
-    private static func width(_ s: String, _ font: NSFont) -> CGFloat {
-        ceil((s as NSString).size(withAttributes: [.font: font]).width) + 2
-    }
-
-    // MARK: Parts
-
-    private var dot: some View {
-        Circle()
-            .fill(listening ? Color(nsColor: .systemRed) : Color.white.opacity(0.45))
-            .frame(width: 8, height: 8)
-    }
-
-    private func bars(maxHeight: CGFloat) -> some View {
-        let opacity = listening ? (contrast == .increased ? 1 : 0.7) : 0.35
-        return HStack(alignment: .center, spacing: 2) {
-            ForEach(model.levels.indices, id: \.self) { i in
-                Capsule()
-                    .fill(Color.white.opacity(opacity))
-                    .frame(width: 3, height: max(3, model.levels[i] * maxHeight))
-            }
-        }
-        .frame(height: maxHeight)
-        .animation(reduceMotion ? nil : .linear(duration: 0.08), value: model.levels)
+        .frame(height: 32)
     }
 
     private var labelView: some View {
         Group {
-            if model.state == .cleaning && !reduceMotion {
-                ShimmerText(text: model.label)
-            } else {
+            if reduceMotion {
                 Text(model.label).foregroundStyle(Color.white.opacity(0.92))
+            } else {
+                ShimmerText(text: model.label)
             }
         }
         .font(.system(size: 12, weight: .medium))
         .lineLimit(1)
         .fixedSize()
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { model.labelRect = $0 }
+        .onDisappear { model.labelRect = .null }
         .accessibilityAddTraits(model.skippable ? .isButton : [])
         .accessibilityAction { model.skip() }
-    }
-
-    private var timer: some View {
-        Text(Self.clock(model.elapsed))
-            .font(.system(size: 12, weight: .medium))
-            .monospacedDigit()
-            .foregroundStyle(Color.white.opacity(0.6))
-            .fixedSize()
-    }
-
-    private static func clock(_ t: TimeInterval) -> String {
-        let s = Int(t)
-        return String(format: "%d:%02d", s / 60, s % 60)
     }
 
     private var closeButton: some View {
@@ -483,8 +396,48 @@ struct IslandView: View {
             .foregroundStyle(Color.white.opacity(0.88))
             .lineLimit(3)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 14)
             .transition(.opacity)
+    }
+}
+
+/// Five white dots. Listening: each stretches with the voice, the newest level in the middle and older ones
+/// outward, so the row ripples. Transcribing: they rest and a slow pulse runs through them. With Reduce
+/// Motion they follow the voice without bouncing, and rest still and dimmed while transcribing.
+private struct Dots: View {
+    let levels: [CGFloat]
+    let state: PillModel.State
+    let reduceMotion: Bool
+
+    private static let lag = [3, 1, 0, 2, 4] // how many levels back each dot shows
+    private static let weight: [CGFloat] = [0.6, 0.9, 1, 0.85, 0.65]
+    private static let size: CGFloat = 5, tallest: CGFloat = 18
+
+    var body: some View {
+        let pulsing = state == .transcribing
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !pulsing || reduceMotion)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 4) {
+                ForEach(0..<5, id: \.self) { i in
+                    // 0...1: a wave running left to right through the dots every 1.4 s
+                    let w = 0.5 + 0.5 * sin(t / 1.4 * 2 * .pi - Double(i) * 0.7)
+                    Capsule()
+                        .fill(Color.white)
+                        .frame(width: Self.size, height: height(i))
+                        .scaleEffect(pulsing && !reduceMotion ? 0.85 + 0.3 * w : 1)
+                        .opacity(!pulsing ? 1 : reduceMotion ? 0.5 : 0.35 + 0.65 * w)
+                }
+            }
+            .frame(height: Self.tallest)
+        }
+        .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.55), value: levels)
+    }
+
+    private func height(_ i: Int) -> CGFloat {
+        guard state == .listening, levels.count > Self.lag[i] else { return Self.size }
+        let level = levels[levels.count - 1 - Self.lag[i]]
+        let v = max(0, (level - 0.1) / 0.9) * Self.weight[i] // under 0.1 is room noise: the dot rests
+        return Self.size + v * (Self.tallest - Self.size)
     }
 }
 
