@@ -8,13 +8,19 @@ public enum ContextSanitizer {
         role == "AXSecureTextField" || subrole == "AXSecureTextField"
     }
 
+    /// Whether a field's text may be read at all: only when its role is known (`role` nil = it couldn't be
+    /// read, a timeout or an error, so it might be a password field) and it isn't a password field.
+    public static func mayRead(role: String?, subrole: String?) -> Bool {
+        role != nil && !isSecure(role: role, subrole: subrole)
+    }
+
     /// The app's name, the selection (its first `contextCap` characters) and up to `contextCap` characters
     /// of `value` centred on the cursor: the start of `selectedRange` (UTF-16 offsets, as Accessibility
-    /// gives them), or the end of the text without one. Only the app's name for a secure field.
-    /// nil when there is nothing at all.
+    /// gives them), or the end of the text without one. Only the app's name when the field's text may not
+    /// be read (`mayRead`). nil when there is nothing at all.
     public static func make(appName: String, role: String?, subrole: String?, value: String?,
                             selectedRange: NSRange?, selected: String?) -> ContextSnapshot? {
-        if isSecure(role: role, subrole: subrole) { return ContextSnapshot(appName: appName) }
+        guard mayRead(role: role, subrole: subrole) else { return appName.isEmpty ? nil : ContextSnapshot(appName: appName) }
         let cursor = selectedRange.flatMap { $0.location == NSNotFound ? nil : $0.location }
         let nearby = value.flatMap { nonEmpty(window($0, around: cursor ?? ($0 as NSString).length)) }
         let selection = selected.flatMap { nonEmpty(window($0, around: 0)) }

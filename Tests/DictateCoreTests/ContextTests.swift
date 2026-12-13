@@ -9,6 +9,23 @@ import Testing
         #expect(c == ContextSnapshot(appName: "Safari"))
     }
 
+    @Test func unknownRoleYieldsNoText() {
+        // The role couldn't be read (a timeout or an error): it might be a password field.
+        let c = ContextSanitizer.make(appName: "Safari", role: nil, subrole: nil,
+                                      value: "hunter2", selectedRange: NSRange(location: 0, length: 7), selected: "hunter2")
+        #expect(c == ContextSnapshot(appName: "Safari"))
+        #expect(ContextSanitizer.make(appName: "", role: nil, subrole: nil, value: "hunter2",
+                                      selectedRange: nil, selected: "hunter2") == nil)
+    }
+
+    @Test func textIsReadOnlyWhenTheRoleIsKnownAndNotSecure() {
+        #expect(ContextSanitizer.mayRead(role: "AXTextArea", subrole: nil))
+        #expect(!ContextSanitizer.mayRead(role: nil, subrole: nil))
+        #expect(!ContextSanitizer.mayRead(role: nil, subrole: "AXSearchField"))
+        #expect(!ContextSanitizer.mayRead(role: "AXTextField", subrole: "AXSecureTextField"))
+        #expect(!ContextSanitizer.mayRead(role: "AXSecureTextField", subrole: nil))
+    }
+
     @Test func capsAroundCursor() throws {
         let value = String(repeating: "a", count: 5000) + "X" + String(repeating: "b", count: 4999) // "X" at 5,000
         let c = ContextSanitizer.make(appName: "Notes", role: "AXTextArea", subrole: nil, value: value,

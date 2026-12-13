@@ -4,7 +4,8 @@ import DictateCore
 
 // MARK: - AXContext: what the dictation's app shows, read through Accessibility
 // Off the main thread, one read at a time. Every Accessibility call times out after 0.15 s, so a hung
-// app can't hold a read for long. Password fields are never read.
+// app can't hold a read for long. Password fields are never read, and neither is a field whose role or
+// subrole can't be read (it might be one).
 
 enum AXContext {
     private static let queue = DispatchQueue(label: "ax-context")
@@ -26,23 +27,36 @@ enum AXContext {
 
     private static func readNow(_ pid: pid_t) -> ContextSnapshot? {
         let name = NSRunningApplication(processIdentifier: pid)?.localizedName ?? ""
-        guard let e = focusedElement(pid) else {
+        // No focused element, an unknown role or a password field: the app's name only, its text never read.
+        guard let e = focusedElement(pid), let field = kind(e), ContextSanitizer.mayRead(role: field.role, subrole: field.subrole) else {
             return ContextSanitizer.make(appName: name, role: nil, subrole: nil, value: nil, selectedRange: nil, selected: nil)
         }
-        let role = string(e, kAXRoleAttribute), subrole = string(e, kAXSubroleAttribute)
-        let secure = ContextSanitizer.isSecure(role: role, subrole: subrole) // its text is never read at all
-        return ContextSanitizer.make(appName: name, role: role, subrole: subrole,
-                                     value: secure ? nil : string(e, kAXValueAttribute),
-                                     selectedRange: secure ? nil : selectedRange(e),
-                                     selected: secure ? nil : string(e, kAXSelectedTextAttribute))
+        return ContextSanitizer.make(appName: name, role: field.role, subrole: field.subrole,
+                                     value: string(e, kAXValueAttribute), selectedRange: selectedRange(e),
+                                     selected: string(e, kAXSelectedTextAttribute))
     }
 
     private static func selectedNow(_ pid: pid_t) -> String? {
-        guard let e = focusedElement(pid),
-              !ContextSanitizer.isSecure(role: string(e, kAXRoleAttribute), subrole: string(e, kAXSubroleAttribute)),
+        guard let e = focusedElement(pid), let field = kind(e), ContextSanitizer.mayRead(role: field.role, subrole: field.subrole),
               let s = string(e, kAXSelectedTextAttribute), !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return nil }
         return s
+    }
+
+    /// The element's role and subrole, or nil when either couldn't be read (a timeout or an error). An
+    /// element without a subrole is fine; one without a role is not.
+    private static func kind(_ e: AXUIElement) -> (role: String, subrole: String?)? {
+        var ref: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(e, kAXRoleAttribute as CFString, &ref) == .success,
+              let role = ref as? String else { return nil }
+        ref = nil
+        switch AXUIElementCopyAttributeValue(e, kAXSubroleAttribute as CFString, &ref) {
+        case .success:
+            guard let subrole = ref as? String else { return nil }
+            return (role, subrole)
+        case .noValue, .attributeUnsupported: return (role, nil)
+        default: return nil
+        }
     }
 
     /// The app's focused element. Never Dictate's own: that would wait on its main thread.
