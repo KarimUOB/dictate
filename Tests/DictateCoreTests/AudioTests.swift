@@ -51,6 +51,14 @@ import Testing
         #expect(Chunker.cutPoints(speechProb: p, frameSec: frame) == [sample(6.5)])
     }
 
+    @Test func trailingPauseCuts() {
+        // 6 s speech, then 1 s of silence still running at the end: cut in the middle of what is there so far.
+        let p = frames(6, 0.9) + frames(1, 0.1)
+        #expect(Chunker.cutPoints(speechProb: p, frameSec: frame) == [sample(6.5)])
+        // Under 0.5 s of trailing silence isn't a pause yet.
+        #expect(Chunker.cutPoints(speechProb: frames(6, 0.9) + frames(0.25, 0.1), frameSec: frame) == [])
+    }
+
     @Test func noCutBeforeMinChunk() {
         // A pause 2.5 s in is too early for a 4 s minimum; the next one (8.5 s) is far enough from the start.
         let p = frames(2, 0.9) + frames(1, 0.1) + frames(5, 0.9) + frames(1, 0.1) + frames(2, 0.9)
@@ -76,6 +84,15 @@ import Testing
 
     @Test func noForcedCutAtExactlyMaxChunk() {
         #expect(Chunker.cutPoints(speechProb: frames(20, 0.9), frameSec: frame) == [])
+    }
+
+    @Test func silentChunk() {
+        // Frames of 4000 samples: speech in frames 0, 1 and 5, silence in 2–4.
+        let p: [Float] = [0.9, 0.9, 0.1, 0.1, 0.1, 0.9]
+        #expect(Chunker.isSilent(speechProb: p, frameSamples: 4000, start: 10_000, end: 18_000)) // frames 2–4
+        #expect(!Chunker.isSilent(speechProb: p, frameSamples: 4000, start: 6_000, end: 18_000)) // touches frame 1
+        #expect(!Chunker.isSilent(speechProb: p, frameSamples: 4000, start: 10_000, end: 20_001)) // touches frame 5
+        #expect(Chunker.isSilent(speechProb: p, frameSamples: 4000, start: 8_000, end: 20_000)) // exactly frames 2–4
     }
 
     @Test func thirtySecondsRetranscribesWhole() {

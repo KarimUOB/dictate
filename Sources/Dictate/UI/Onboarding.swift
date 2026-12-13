@@ -1,0 +1,328 @@
+import AVFoundation
+import AppKit
+import ApplicationServices
+import DictateCore
+import SwiftUI
+
+// MARK: - First launch (spec §4 rule 4)
+// One window with a live checklist: every second it re-reads the permissions, the fn key setting, the model's
+// setup and the cleanup CLIs, so each row ticks itself. It ends with a "Try it" box the first dictation pastes
+// into (Dictate is the front app then, and never presses Enter into itself). Shown at launch until it is
+// closed, with Done or the close button; Settings → About shows it again.
+
+extension App {
+    /// Opens the setup window (one window, made on first use and released when closed).
+    func openOnboarding() {
+        if onboardingWindow == nil {
+            let w = NSWindow(contentViewController: NSHostingController(rootView: OnboardingView(app: self, setup: setup)))
+            w.title = "Set Up Dictate"
+            w.styleMask = [.titled, .closable, .miniaturizable]
+            w.isReleasedWhenClosed = false
+            w.delegate = self
+            w.center()
+            onboardingWindow = w
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        onboardingWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    /// The setup window closed: it isn't shown at launch again.
+    func onboardingClosed() {
+        if !Store.shared.settings.onboardingDone {
+            Store.shared.settings.onboardingDone = true
+            log("setup done")
+        }
+        DispatchQueue.main.async { self.onboardingWindow = nil } // after AppKit finishes closing it
+    }
+}
+
+/// System Settings panes.
+private enum Pane {
+    static let microphone = "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
+    static let accessibility = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+    static let inputMonitoring = "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
+    static let keyboard = "x-apple.systempreferences:com.apple.Keyboard-Settings.extension"
+
+    static func open(_ pane: String) { if let url = URL(string: pane) { NSWorkspace.shared.open(url) } }
+}
+
+struct OnboardingView: View {
+    let app: App
+    @ObservedObject var setup: SetupStatus
+    @ObservedObject var store = Store.shared
+    @State private var status = Status()
+    @State private var tryText = ""
+    @FocusState private var tryFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// What the rows show that nothing publishes: read every second.
+    struct Status: Equatable {
+        var mic = AVAuthorizationStatus.notDetermined
+        var accessibility = false
+        var inputMonitoring = false
+        var fnDoesNothing: Bool? // nil: the setting can't be read
+        var installed: [Provider] = [] // the cleanup CLIs found
+        var appleReady = false
+        var hotkey = false // the event tap is installed: shortcuts work
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Form {
+                Section {
+                    microphone
+                    accessibility
+                    inputMonitoring
+                    if usesFn { fnKey }
+                    model
+                    cleanup
+                }
+                Section { tryIt }
+            }
+            .formStyle(.grouped)
+            Divider()
+            footer
+        }
+        .frame(width: 560, height: 740)
+        .animation(reduceMotion ? nil : .snappy, value: status)
+        .animation(reduceMotion ? nil : .snappy, value: setup.parakeet)
+        .task {
+            while !Task.isCancelled {
+                poll()
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+        .onAppear { tryFocused = true }
+    }
+
+    private func poll() {
+        var s = Status()
+        s.mic = AVCaptureDevice.authorizationStatus(for: .audio)
+        s.accessibility = AXIsProcessTrusted()
+        s.inputMonitoring = CGPreflightListenEventAccess()
+        // System Settings → Keyboard → "Press 🌐 key to": 0 = Do Nothing. Missing = the default (not Do Nothing).
+        s.fnDoesNothing = UserDefaults(suiteName: "com.apple.HIToolbox").map { ($0.object(forKey: "AppleFnUsageType") as? Int) == 0 }
+        s.installed = Provider.allCases.filter { WarmCLI.locate($0.rawValue) != nil }
+        s.appleReady = app.apple.isReady
+        s.hotkey = app.tap != nil
+        if s != status { status = s }
+    }
+
+    private var usesFn: Bool { store.settings.shortcuts.contains { $0.trigger == .fn } }
+
+    // MARK: Header and footer
+
+    private var header: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "waveform")
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 48, height: 48)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.black))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Welcome to Dictate").font(.title2.weight(.semibold))
+                Text("Speak, and your words appear in the app you're using. Set these up once; each row ticks itself when it's done.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 24)
+        .padding(.top, 18)
+        .padding(.bottom, 4)
+    }
+
+    private var footer: some View {
+        HStack {
+            Note("Settings → About shows this again.")
+            Spacer()
+            Button("Done") { app.onboardingWindow?.close() }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 14)
+    }
+
+    // MARK: Permissions
+
+    private var microphone: some View {
+        let off = status.mic == .denied || status.mic == .restricted
+        return Step("Microphone", status.mic == .authorized ? .done : .todo) {
+            Text(off ? "Turned off. Turn on Dictate in Privacy & Security → Microphone." : "So Dictate can hear you.")
+        } control: {
+            if status.mic == .notDetermined {
+                Button("Allow") { AVCaptureDevice.requestAccess(for: .audio) { @Sendable ok in log("mic access: \(ok)") } }
+            } else if off {
+                Button("Open System Settings") { Pane.open(Pane.microphone) }
+            }
+        }
+    }
+
+    private var accessibility: some View {
+        Step("Accessibility", status.accessibility ? .done : .todo) {
+            Text("So Dictate can paste into the app you're using." + (status.accessibility ? "" : " Turn on Dictate in the list."))
+        } control: {
+            if !status.accessibility {
+                Button("Open System Settings") {
+                    // Asking first puts Dictate in the list, so there is a switch to turn on.
+                    let ask = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+                    _ = AXIsProcessTrustedWithOptions(ask)
+                    Pane.open(Pane.accessibility)
+                }
+            }
+        }
+    }
+
+    private var inputMonitoring: some View {
+        Step("Input Monitoring", status.inputMonitoring ? .done : .todo) {
+            Text("So Dictate can hear its shortcut." + (status.inputMonitoring ? "" : " Turn on Dictate in the list."))
+        } control: {
+            if !status.inputMonitoring {
+                Button("Open System Settings") {
+                    _ = CGRequestListenEventAccess() // puts Dictate in the list
+                    Pane.open(Pane.inputMonitoring)
+                }
+            }
+        }
+    }
+
+    private var fnKey: some View {
+        Step("fn Key", status.fnDoesNothing.map { $0 ? .done : .todo } ?? .optional) {
+            Text("Set System Settings → Keyboard → Press 🌐 key to: Do Nothing")
+        } control: {
+            if status.fnDoesNothing != true { Button("Open Keyboard Settings") { Pane.open(Pane.keyboard) } }
+        }
+    }
+
+    // MARK: Transcription and cleanup
+
+    @ViewBuilder private var model: some View {
+        if store.settings.engine == .parakeet {
+            Step("Speech Model", setup.parakeet == .ready ? .done : .todo) {
+                VStack(alignment: .leading, spacing: 6) {
+                    switch setup.parakeet {
+                    case .ready: Text("Parakeet is ready. It runs on this Mac.")
+                    case .failed: Text("Parakeet couldn't be downloaded.")
+                    case .preparing(let p?):
+                        Text("Downloading Parakeet, which runs on this Mac.")
+                        HStack(spacing: 8) { ProgressView(value: p); Text("\(Int(p * 100))%").monospacedDigit() }
+                    case .preparing(nil), .idle:
+                        Text("Setting up Parakeet, which runs on this Mac.")
+                        ProgressView().progressViewStyle(.linear)
+                    }
+                    if setup.parakeet != .ready {
+                        Button("Use Apple's transcriber instead") { store.settings.engine = .apple }.buttonStyle(.link).foregroundStyle(.tint)
+                    }
+                }
+            } control: {
+                if setup.parakeet == .failed { Button("Retry") { app.prepareParakeet() } }
+            }
+        } else {
+            Step("Speech Model", status.appleReady ? .done : .todo) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(status.appleReady ? "Apple's transcriber is ready." : "Setting up Apple's transcriber.")
+                    Button("Use Parakeet instead") { store.settings.engine = .parakeet }.buttonStyle(.link).foregroundStyle(.tint)
+                }
+            } control: {
+                if !status.appleReady { ProgressView().controlSize(.small) }
+            }
+        }
+    }
+
+    /// The installed CLI: the chosen provider's, else the other one.
+    private var found: Provider? {
+        status.installed.contains(store.settings.provider) ? store.settings.provider : status.installed.first
+    }
+
+    private var cleanup: some View {
+        Step("AI Cleanup", found != nil && store.settings.cleanupEnabled ? .done : .optional) {
+            if let found {
+                Text("Found \(found.rawValue)")
+                Text("Your dictated text is sent to Claude or ChatGPT through your own login.")
+            } else {
+                Text("Install Claude Code or Codex to enable")
+            }
+        } control: {
+            if let found {
+                Toggle("AI cleanup", isOn: Binding(get: { store.settings.cleanupEnabled }, set: { on in
+                    var s = store.settings
+                    if on { s.provider = found } // the CLI that is there
+                    s.cleanupEnabled = on
+                    store.settings = s
+                }))
+                .toggleStyle(.switch)
+                .labelsHidden()
+            }
+        }
+    }
+
+    // MARK: Try it
+
+    /// The first dictation shortcut's name ("fn" by default).
+    private var dictateKey: String {
+        store.settings.shortcuts.first { $0.action == .dictate }?.trigger.title ?? "your dictation shortcut"
+    }
+
+    @ViewBuilder private var tryIt: some View {
+        Step("Try It", tryText.isEmpty ? .todo : .done) {
+            Text(!tryText.isEmpty ? "That's it. Dictate works in any app." : status.hotkey
+                 ? "Your first dictation appears here." : "Works once the permissions above are on.")
+        } control: {
+            EmptyView()
+        }
+        TextField("Try it", text: $tryText, prompt: Text("Press \(dictateKey) and say something"), axis: .vertical)
+            .labelsHidden()
+            .lineLimit(3...6)
+            .textFieldStyle(.roundedBorder)
+            .focused($tryFocused)
+    }
+}
+
+/// A checklist row: done, still to do, or optional.
+private enum StepState { case done, todo, optional }
+
+private struct Step<Detail: View, Control: View>: View {
+    let title: String
+    let state: StepState
+    let detail: Detail
+    let control: Control
+
+    init(_ title: String, _ state: StepState, @ViewBuilder detail: () -> Detail, @ViewBuilder control: () -> Control) {
+        self.title = title
+        self.state = state
+        self.detail = detail()
+        self.control = control()
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                icon.font(.title3).frame(width: 22)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                    VStack(alignment: .leading, spacing: 3) { detail }
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 12)
+            control
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var icon: some View {
+        Group {
+            switch state {
+            case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            case .todo: Image(systemName: "circle").foregroundStyle(.secondary)
+            case .optional: Image(systemName: "circle.dashed").foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityLabel(state == .done ? "Done" : state == .todo ? "Not done yet" : "Optional")
+    }
+}

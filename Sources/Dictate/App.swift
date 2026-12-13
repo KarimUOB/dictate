@@ -27,6 +27,8 @@
 // Paste: Cmd+V marked so clipboard managers skip it, then the clipboard is put back; typed instead when the
 //   focused text field ignores the paste. While recording, the output is muted; quiet speech is boosted
 //   before transcription (both settings).
+// First launch: a setup window with a live checklist (permissions, fn key, model, cleanup) and a "Try it" box;
+//   Settings → About shows it again.
 
 import AVFoundation
 import AppKit
@@ -72,6 +74,7 @@ struct Job {
     var statusItem: NSStatusItem!
     var tap: CFMachPort?
     var settingsWindow: NSWindow?
+    var onboardingWindow: NSWindow? // first-launch setup
     let settingsNav = SettingsNavigation()
     var addWordWindow: NSWindow?
     var dictWatch: Any?
@@ -114,13 +117,19 @@ struct Job {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let menu = NSMenu(); menu.delegate = self; statusItem.menu = menu
         updateIcon()
-        AVCaptureDevice.requestAccess(for: .audio) { ok in log("mic access: \(ok)") }
         recorder.onLevel = { [weak self] l in self?.pill.level(l) }
         pill.onCancel = { [weak self] in self?.cancelShown() }
         pill.onSkip = { [weak self] in self?.skipShown() }
-        if !CGPreflightListenEventAccess() { log("input monitoring not granted; requesting"); CGRequestListenEventAccess() }
-        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        if !AXIsProcessTrustedWithOptions(opts) { log("accessibility not yet granted") }
+        // First launch: the setup window asks for each permission from its own row, not all at once here.
+        let firstLaunch = !Store.shared.settings.onboardingDone
+        if firstLaunch {
+            log("first launch: setup window")
+        } else {
+            AVCaptureDevice.requestAccess(for: .audio) { ok in log("mic access: \(ok)") }
+            if !CGPreflightListenEventAccess() { log("input monitoring not granted; requesting"); CGRequestListenEventAccess() }
+            let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+            if !AXIsProcessTrustedWithOptions(opts) { log("accessibility not yet granted") }
+        }
         // Find CLIs in the login shell's PATH too, then start the cleanup process.
         DispatchQueue.global(qos: .utility).async {
             LoginShell.capturePATH()
@@ -143,7 +152,8 @@ struct Job {
             .receive(on: RunLoop.main).sink { [weak self] _ in self?.switchEngine() }
         arabicWatch = Store.shared.$settings.map(\.arabicEnabled).removeDuplicates().dropFirst()
             .receive(on: RunLoop.main).sink { [weak self] on in if on { self?.prepareArabic() } }
-        installTap()
+        // First launch: no tap attempt before both permissions are given (the timer below installs it then).
+        if !firstLaunch || (AXIsProcessTrusted() && CGPreflightListenEventAccess()) { installTap() }
         // Keep retrying until Accessibility is granted, so no restart is needed.
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] t in
             MainActor.assumeIsolated { // scheduled on the main run loop
@@ -153,6 +163,7 @@ struct Job {
             }
         }
         log("started")
+        if firstLaunch { openOnboarding() }
     }
 
     func applicationWillTerminate(_ n: Notification) { AudioMute.restore() }
@@ -278,7 +289,7 @@ struct Job {
         if boostRetry { refreshBoosting() }
         jobs[i].stage = .transcribing
         jobs[i].duration = Double(samples.count) / 16000
-        jobs[i].task = Task { @MainActor in await self.process(job.id, samples, audio, engine, transcriber, live: job.live) }
+        jobs[i].task = Task { @MainActor in await self.process(job.id, audio, engine, transcriber, live: job.live) }
         DispatchQueue.main.asyncAfter(deadline: .now() + transcribeDeadline(audioSeconds: Double(samples.count) / 16000)) {
             guard let i = self.jobIndex(job.id), self.jobs[i].stage == .transcribing else { return }
             log("transcribe timeout")
@@ -289,14 +300,14 @@ struct Job {
     }
 
     /// Transcribes and cleans up one dictation, then settles it. Stops quietly once it is cancelled.
-    /// `recording`: as recorded; `audio`: what is transcribed whole (boosted when that setting is on).
-    @MainActor private func process(_ id: UUID, _ recording: [Float], _ audio: [Float], _ engine: EngineChoice,
+    /// `audio`: the recording as it is transcribed (boosted when that setting is on).
+    @MainActor private func process(_ id: UUID, _ audio: [Float], _ engine: EngineChoice,
                                     _ transcriber: Transcriber, live: LiveWords?) async {
         var used = engine
         let raw: String
         do {
             do {
-                raw = try await transcribeFinal(recording, audio, engine, transcriber, live: live)
+                raw = try await transcribeFinal(audio, engine, transcriber, live: live)
             } catch where engine == .base(.parakeet) && jobIndex(id) != nil && apple.isReady {
                 // Parakeet was ready but failed on this recording: try it once with Apple.
                 log("transcribe failed (parakeet): \(errorKind(error))")
@@ -632,12 +643,12 @@ struct Job {
 
     /// The final text (spec §1): over 30 s with live words, the chunks plus the transcribed tail; otherwise,
     /// or when a chunk failed, the whole recording.
-    private func transcribeFinal(_ recording: [Float], _ audio: [Float], _ engine: EngineChoice, _ transcriber: Transcriber,
+    private func transcribeFinal(_ audio: [Float], _ engine: EngineChoice, _ transcriber: Transcriber,
                                  live: LiveWords?) async throws -> String {
-        let seconds = Double(recording.count) / 16000
+        let seconds = Double(audio.count) / 16000
         if let live, engine == .base(.parakeet), FinalText.useChunks(duration: seconds) {
             let t0 = Date()
-            if let text = try await live.finish(recording) {
+            if let text = try await live.finish(audio) {
                 log(String(format: "transcribe (parakeet, chunks) %.2fs for %.1fs audio", Date().timeIntervalSince(t0), seconds))
                 return text
             }

@@ -28,6 +28,10 @@ import SwiftUI
     @Published var presented = false // false: shrunk to a dot (or into the notch) and transparent
     @Published var placement = Placement.top
 
+    // What the X and the label do, for VoiceOver (mouse clicks go through `Pill.click`). Set by `Pill`.
+    var cancel: () -> Void = {}
+    var skip: () -> Void = {}
+
     // Hit areas in the canvas (top-left origin), reported by the view; not published (no redraw).
     var xRect = CGRect.null
     var labelRect = CGRect.null
@@ -90,6 +94,8 @@ final class IslandPanel: NSPanel {
         host.frame = NSRect(origin: .zero, size: Self.canvas)
         panel = Pill.makePanel(host)
         panel.onClick = { [weak self] p in self?.click(p) }
+        model.cancel = { [weak self] in self?.onCancel?() }
+        model.skip = { [weak self] in if self?.model.skippable == true { self?.onSkip?() } }
         // A display change can leave the panel stuck off the active Space; rebuild it.
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                object: nil, queue: .main) { [weak self] _ in
@@ -183,7 +189,8 @@ final class IslandPanel: NSPanel {
                 log("pill rebuilt: was off the active Space")
             }
             log("pill show \(job.stage) frame=\(panel.frame) visible=\(panel.isVisible) onActiveSpace=\(panel.isOnActiveSpace) occl=\(panel.occlusionState.contains(.visible))")
-            DispatchQueue.main.async { self.model.presented = true } // after the shrunk state is drawn: it grows
+            let token = hideToken // a hide in this same turn must not be undone: it would re-present the pill
+            DispatchQueue.main.async { if self.hideToken == token { self.model.presented = true } } // after the shrunk state is drawn: it grows
         } else {
             model.presented = true
         }
@@ -224,8 +231,10 @@ final class IslandPanel: NSPanel {
         updateCard()
     }
 
+    /// The card opens only while listening; once open it stays until the dictation is done.
     private func updateCard() {
-        let want = model.live && model.state != .idle && model.elapsed >= 10 && !model.liveText.isEmpty
+        let can = model.live && model.state != .idle && model.elapsed >= 10 && !model.liveText.isEmpty
+        let want = can && (model.expanded || model.state == .listening)
         if want != model.expanded { model.expanded = want }
     }
 
@@ -441,6 +450,7 @@ struct IslandView: View {
         .fixedSize()
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { model.labelRect = $0 }
         .accessibilityAddTraits(model.skippable ? .isButton : [])
+        .accessibilityAction { model.skip() }
     }
 
     private var timer: some View {
@@ -465,6 +475,7 @@ struct IslandView: View {
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { model.xRect = $0 }
             .accessibilityLabel("Cancel")
             .accessibilityAddTraits(.isButton)
+            .accessibilityAction { model.cancel() }
     }
 
     private var liveLines: some View {

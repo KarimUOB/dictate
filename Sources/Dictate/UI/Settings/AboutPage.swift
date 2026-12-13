@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 struct AboutPage: View {
+    let app: App
     @State private var message: (text: String, isError: Bool)?
 
     private var version: String {
@@ -14,6 +15,7 @@ struct AboutPage: View {
         Form {
             Section("Dictate") {
                 LabeledContent("Version", value: version)
+                LabeledContent("Setup") { Button("Show setup again") { app.openOnboarding() } }
             }
             Section("Updates") {
                 Button("Check for Updates") {}.disabled(true)

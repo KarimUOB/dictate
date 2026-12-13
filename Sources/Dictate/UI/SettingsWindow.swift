@@ -76,7 +76,7 @@ struct SettingsRoot: View {
         case .apps: AppsPage()
         case .history: HistoryPage(app: app, history: app.history)
         case .vocabulary: VocabularyPage()
-        case .about: AboutPage()
+        case .about: AboutPage(app: app)
         }
     }
 }
@@ -102,7 +102,9 @@ extension App: NSWindowDelegate {
     }
 
     func windowWillClose(_ n: Notification) {
-        guard (n.object as? NSWindow) === settingsWindow else { return }
+        let w = n.object as? NSWindow
+        if w === onboardingWindow { onboardingClosed() }
+        guard w === settingsWindow else { return }
         DispatchQueue.main.async { self.settingsWindow = nil } // after AppKit finishes closing it
     }
 }

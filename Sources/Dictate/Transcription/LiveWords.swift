@@ -8,7 +8,8 @@ import Foundation
 /// the last pass, cuts finished chunks at pauses (`Chunker`) and transcribes each chunk, in order, off the
 /// main thread; `onText` gets all the words so far after each one. Recording never waits for any of it.
 /// At the end, `finish` gives the chunks plus the transcribed tail, for recordings over 30 s (`FinalText`).
-/// Each chunk is boosted (quiet speech) and dictionary-boosted the same way a whole recording is.
+/// Each chunk is boosted (quiet speech) and dictionary-boosted the same way a whole recording is; a chunk
+/// with no speech in it (a long pause) isn't transcribed, so boosted silence can't turn into words.
 actor LiveWords {
     private static let frame = VadManager.chunkSize // 4096 samples = 256 ms, Silero's frame
     private static let frameSec = Double(frame) / 16000
@@ -60,18 +61,16 @@ actor LiveWords {
         await loop?.value
     }
 
-    /// The dictation's text: every chunk, then `recording` from the last cut on, transcribed now.
-    /// nil when a chunk or VAD failed (the caller then transcribes the whole recording). Throws if the
-    /// tail's transcription fails.
-    func finish(_ recording: [Float]) async throws -> String? {
+    /// The dictation's text: every chunk, then `audio` from the last cut on, transcribed now. `audio` is the
+    /// whole recording as it is transcribed whole (boosted when that setting is on), so the tail gets the
+    /// recording's gain, not its own. nil when a chunk or VAD failed (the caller then transcribes the whole
+    /// recording). Throws if the tail's transcription fails.
+    func finish(_ audio: [Float]) async throws -> String? {
         await stop()
         await chain?.value
         guard !failed else { return nil }
         var parts = texts
-        if cut < recording.count {
-            let tail = Array(recording[cut...])
-            parts.append(try await engine.transcribe(boost ? AudioMath.normalize(tail) : tail))
-        }
+        if cut < audio.count { parts.append(try await engine.transcribe(Array(audio[cut...]))) }
         log("live words: \(texts.count) chunks + tail")
         return Self.joined(parts)
     }
@@ -102,8 +101,9 @@ actor LiveWords {
             guard end > cut else { continue }
             let chunk = Array(pending[..<(end - cut)])
             pending.removeFirst(end - cut)
+            let silent = Chunker.isSilent(speechProb: probs, frameSamples: Self.frame, start: cut, end: end)
             cut = end
-            enqueue(chunk)
+            if silent { log(String(format: "live chunk skipped (silent, %.1fs)", Double(chunk.count) / 16000)) } else { enqueue(chunk) }
         }
     }
 

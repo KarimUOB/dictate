@@ -13,13 +13,16 @@ public enum AudioMath {
 /// Where a recording is cut into chunks for live words: at pauses, from Silero VAD's per-frame speech
 /// probabilities. Positions are sample indices at 16 kHz, counted from the first frame.
 public enum Chunker {
+    /// A frame under this speech probability is silence.
+    public static let speechThreshold: Float = 0.5
+
     /// A pause is `silenceSec` or more of frames under `threshold`; the cut goes in its middle, and only
     /// if the chunk it ends is at least `minChunk` long. A pause still running at the end of `speechProb`
     /// counts (cut in the middle of what is there so far), so words show while the speaker pauses.
     /// A chunk that reaches `maxChunk` without a pause is cut at its lowest-probability frame (its middle)
     /// within the last 2 s before `maxChunk`.
     public static func cutPoints(speechProb: [Float], frameSec: Double, minChunk: Double = 4, maxChunk: Double = 20,
-                                 silenceSec: Double = 0.5, threshold: Float = 0.5) -> [Int] {
+                                 silenceSec: Double = 0.5, threshold: Float = speechThreshold) -> [Int] {
         // Positions in frames; a cut can fall in the middle of one (x.5).
         let eps = 1e-9
         let minF = minChunk / frameSec, maxF = maxChunk / frameSec, silF = silenceSec / frameSec, winF = 2 / frameSec
@@ -52,6 +55,15 @@ public enum Chunker {
             i += 1
         }
         return cuts.map { Int(($0 * frameSec * 16000).rounded()) }
+    }
+
+    /// Whether the chunk `start..<end` (samples) has no speech: every frame it touches is under `threshold`.
+    /// `speechProb` holds one probability per frame of `frameSamples`, from the recording's start.
+    public static func isSilent(speechProb: [Float], frameSamples: Int, start: Int, end: Int,
+                                threshold: Float = speechThreshold) -> Bool {
+        let lo = start / frameSamples, hi = min((end - 1) / frameSamples, speechProb.count - 1)
+        guard lo <= hi else { return true }
+        return speechProb[lo...hi].allSatisfy { $0 < threshold }
     }
 }
 

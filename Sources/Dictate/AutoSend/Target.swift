@@ -17,10 +17,12 @@ extension App {
     /// The front app and its rule. A browser tab's address is read afterwards by `checkTab`.
     func captureTarget() -> Target {
         let front = NSWorkspace.shared.frontmostApplication
-        let id = front?.bundleIdentifier ?? ""
+        let id = front?.bundleIdentifier ?? "", pid = front?.processIdentifier ?? 0
         let s = Store.shared.settings
-        return Target(bundleID: id, pid: front?.processIdentifier ?? 0,
-                      autoSend: AutoSend.shouldSend(bundleID: id, tabURL: nil, rules: s.appRules, urls: s.autoSendURLs),
+        // Never Enter into Dictate's own windows (the setup window's "Try it" box, Settings' fields).
+        let mine = pid == getpid()
+        return Target(bundleID: id, pid: pid,
+                      autoSend: !mine && AutoSend.shouldSend(bundleID: id, tabURL: nil, rules: s.appRules, urls: s.autoSendURLs),
                       style: s.appRules.first { $0.bundleID == id }?.style ?? .standard)
     }
 
