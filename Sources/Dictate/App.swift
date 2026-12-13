@@ -131,10 +131,16 @@ struct Job {
             let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
             if !AXIsProcessTrustedWithOptions(opts) { log("accessibility not yet granted") }
         }
-        // Find CLIs in the login shell's PATH too, then start the cleanup process.
+        // Cleanup works at once with the CLIs in the fixed install folders; once the login shell's PATH is
+        // captured (up to 2 s), again with those too. An unchanged config is a no-op, so warm it explicitly.
+        refreshCleanup()
         DispatchQueue.global(qos: .utility).async {
             LoginShell.capturePATH()
-            DispatchQueue.main.async { self.refreshCleanup() }
+            DispatchQueue.main.async {
+                self.refreshCleanup()
+                let s = Store.shared.settings
+                if s.cleanupEnabled { self.cleaners[s.provider]?.prewarm() } // a no-op if one is waiting already
+            }
         }
         prepareEngines()
         dictWatch = WordDictionary.shared.$entries.dropFirst().debounce(for: .seconds(1.5), scheduler: RunLoop.main)
