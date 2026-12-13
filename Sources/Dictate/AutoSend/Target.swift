@@ -16,7 +16,7 @@ private let tabQueue = DispatchQueue(label: "tab-url")
 extension App {
     /// The front app and its rule. A browser tab's address is read afterwards by `checkTab`.
     func captureTarget() -> Target {
-        let front = NSWorkspace.shared.frontmostApplication
+        let front = frontApp // not Dictate itself while its panel is open
         let id = front?.bundleIdentifier ?? "", pid = front?.processIdentifier ?? 0
         let s = Store.shared.settings
         // Never Enter into Dictate's own windows (the setup window's "Try it" box, Settings' fields).
@@ -31,6 +31,7 @@ extension App {
     /// that case): never into whatever app is in front. Returns once this paste has restored the
     /// clipboard, so the next paste can't overlap it.
     @MainActor func paste(_ text: String, into t: Target) async {
+        panel.close(handBack: false) // never into the panel: `t` comes to the front below
         guard let app = NSRunningApplication(processIdentifier: t.pid), !app.isTerminated else {
             Paster.copy(text)
             log("target gone")
