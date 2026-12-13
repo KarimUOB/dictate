@@ -9,9 +9,14 @@ import Foundation
     private let url = appSupport.appendingPathComponent("settings.json")
     @Published var settings: DictateCore.Settings { didSet { save() } }
 
+    /// UserDefaults flag: v1 has written (or read) settings.json on this Mac, so a missing one is never
+    /// rebuilt from the pre-v1 app's UserDefaults.
+    private static let v1Flag = "settingsV1Created"
+
     private init() {
         if let d = try? Data(contentsOf: url), let s = try? JSONDecoder().decode(DictateCore.Settings.self, from: d) {
             settings = s
+            Self.markV1()
             return
         }
         let fm = FileManager.default
@@ -28,14 +33,22 @@ import Foundation
                 log("settings.json unreadable and can't be moved aside (\(errorKind(error))); not overwriting it")
             }
         }
-        // First run: carry over the UserDefaults the app used before settings.json existed.
+        // The pre-v1 app's UserDefaults are carried over only on its first v1 run; a v1 user whose
+        // settings.json was deleted or unreadable gets the defaults (cleanup off) without the setup window.
         let ud = UserDefaults.standard
-        let existing = hadFile || fm.fileExists(atPath: appSupport.appendingPathComponent("history.json").path)
-            || ud.object(forKey: "cleanup") != nil
-        settings = .migrated(existingUser: existing, oldCleanup: ud.object(forKey: "cleanup") as? Bool,
+        let start = SettingsStart.decide(
+            preV1Defaults: ["cleanup", "autoSend", "useT3Transcription"].contains { ud.object(forKey: $0) != nil },
+            v1Ran: ud.bool(forKey: Self.v1Flag) || hadFile
+                || fm.fileExists(atPath: appSupport.appendingPathComponent("settings.json.bad").path),
+            historyExists: fm.fileExists(atPath: appSupport.appendingPathComponent("history.json").path))
+        settings = .starting(start, oldCleanup: ud.object(forKey: "cleanup") as? Bool,
                              oldAutoSend: ud.object(forKey: "autoSend") as? Bool, t3Port: Self.t3Port())
-        log("settings migrated (existing user: \(existing))")
+        log("settings rebuilt (\(start))")
         if keptAside { save() } // else the unreadable original stays as it is
+    }
+
+    private static func markV1() {
+        if !UserDefaults.standard.bool(forKey: v1Flag) { UserDefaults.standard.set(true, forKey: v1Flag) }
     }
 
     /// T3 Code's local server port, for migrating its web address: server-runtime.json, or 3773.
@@ -56,7 +69,7 @@ import Foundation
     }
 
     private func save() {
-        do { try write(to: url) } catch {
+        do { try write(to: url); Self.markV1() } catch {
             let e = error as NSError
             log("settings save failed (\(e.domain) \(e.code))")
         }

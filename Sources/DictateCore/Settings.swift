@@ -128,6 +128,36 @@ public extension Settings {
         s.onboardingDone = true
         return s
     }
+
+    /// The settings a missing or unreadable settings.json is rebuilt from (see `SettingsStart`). The old
+    /// values are the pre-v1 app's UserDefaults, used only for `.migrate`.
+    static func starting(_ start: SettingsStart, oldCleanup: Bool?, oldAutoSend: Bool?, t3Port: Int) -> Settings {
+        switch start {
+        case .fresh: return Settings()
+        case .migrate: return migrated(existingUser: true, oldCleanup: oldCleanup, oldAutoSend: oldAutoSend, t3Port: t3Port)
+        case .returning:
+            var s = Settings()
+            s.onboardingDone = true
+            return s
+        }
+    }
+}
+
+/// Where settings.json starts from when it is missing or unreadable.
+public enum SettingsStart: Equatable, Sendable {
+    /// No sign of Dictate on this Mac: the defaults, and the setup window.
+    case fresh
+    /// The app from before settings.json, and v1 never ran here: its UserDefaults carried over (`migrated`).
+    case migrate
+    /// Dictate ran here before: the defaults without the setup window. Nothing (cleanup, auto-send) turns on.
+    case returning
+
+    /// `preV1Defaults`: the pre-v1 app's UserDefaults keys exist. `v1Ran`: v1 wrote settings here before
+    /// (its flag, or a settings.json or settings.json.bad on disk). `historyExists`: history.json exists.
+    public static func decide(preV1Defaults: Bool, v1Ran: Bool, historyExists: Bool) -> SettingsStart {
+        if preV1Defaults && !v1Ran { return .migrate }
+        return preV1Defaults || v1Ran || historyExists ? .returning : .fresh
+    }
 }
 
 /// Why a file can't be imported as settings.

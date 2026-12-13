@@ -114,6 +114,38 @@ import Testing
         #expect(Settings.migrated(existingUser: true, oldCleanup: true, oldAutoSend: true, t3Port: 4100).autoSendURLs == ["localhost:4100"])
     }
 
+    @Test func preV1UserIsMigrated() {
+        #expect(SettingsStart.decide(preV1Defaults: true, v1Ran: false, historyExists: true) == .migrate)
+        #expect(SettingsStart.decide(preV1Defaults: true, v1Ran: false, historyExists: false) == .migrate)
+        let s = Settings.starting(.migrate, oldCleanup: nil, oldAutoSend: nil, t3Port: 3773)
+        #expect(s == Settings.migrated(existingUser: true, oldCleanup: nil, oldAutoSend: nil, t3Port: 3773))
+    }
+
+    @Test func v1UserWhoDeletedSettingsGetsDefaultsWithoutSetup() {
+        // The pre-v1 keys are still there, but v1 wrote settings here before: nothing turns on by itself.
+        let start = SettingsStart.decide(preV1Defaults: true, v1Ran: true, historyExists: true)
+        #expect(start == .returning)
+        var want = Settings.defaults
+        want.onboardingDone = true
+        #expect(Settings.starting(start, oldCleanup: true, oldAutoSend: true, t3Port: 3773) == want)
+        #expect(SettingsStart.decide(preV1Defaults: false, v1Ran: true, historyExists: false) == .returning)
+    }
+
+    @Test func freshUserGetsDefaultsAndSetup() {
+        let start = SettingsStart.decide(preV1Defaults: false, v1Ran: false, historyExists: false)
+        #expect(start == .fresh)
+        #expect(Settings.starting(start, oldCleanup: nil, oldAutoSend: nil, t3Port: 3773) == .defaults)
+    }
+
+    @Test func unreadableSettingsFileMeansV1RanHere() {
+        // settings.json.bad (or an unreadable settings.json) is passed as v1Ran: never a migration.
+        #expect(SettingsStart.decide(preV1Defaults: true, v1Ran: true, historyExists: false) == .returning)
+        #expect(SettingsStart.decide(preV1Defaults: false, v1Ran: true, historyExists: false) == .returning)
+        // history.json alone (no pre-v1 keys): an earlier user, cleanup stays off.
+        #expect(SettingsStart.decide(preV1Defaults: false, v1Ran: false, historyExists: true) == .returning)
+        #expect(Settings.starting(.returning, oldCleanup: nil, oldAutoSend: nil, t3Port: 3773).cleanupEnabled == false)
+    }
+
     @Test func existingUserWhoTurnedThingsOff() {
         let s = Settings.migrated(existingUser: true, oldCleanup: false, oldAutoSend: false, t3Port: 3773)
         #expect(s.cleanupEnabled == false)
