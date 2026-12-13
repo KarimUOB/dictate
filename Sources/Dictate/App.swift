@@ -10,6 +10,11 @@
 //   it was started in.
 // Transcription: Parakeet (FluidAudio) by default, Apple's on-device SpeechAnalyzer when Parakeet isn't ready.
 //   Arabic (optional, "Add Arabic" in Settings → Transcription): Apple's DictationTranscriber, never an English engine.
+// Live words (Parakeet dictations): Silero VAD cuts the recording at pauses while it records, and each chunk is
+//   transcribed and shown in the pill. Over 30 s the final text is those chunks plus the tail; otherwise the
+//   whole recording is transcribed again.
+// Pill: a black island at the notch (or under the menu bar / near the bottom), showing the newest dictation;
+//   its X cancels it like Esc, and clicking "Cleaning" skips cleanup.
 // Cleanup: the user's own `claude` (pre-warmed `claude -p`) or `codex` login; short clean dictations skip it, and
 //   if it fails or no CLI is found, the raw transcript is pasted.
 //   With "use app context" on, the app's name, selected text and the text around the cursor (read through
@@ -49,6 +54,8 @@ struct Job {
     var task: Task<Void, Never>? // its transcription and cleanup
     var heldBy: Trigger? // the push-to-talk press that started it: that press's release stops it
     var duration: Double? // the recording's length in seconds, once it has stopped
+    var live: LiveWords? // its live words (Parakeet dictations, while VAD is loaded)
+    var liveText = ""   // the live words so far, for the pill
 }
 
 @MainActor final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -81,10 +88,10 @@ struct Job {
     /// the menu-bar icon show the newest.
     var jobs: [Job] = [] {
         didSet {
-            let stage = jobs.last?.stage
-            guard stage != oldValue.last?.stage else { return }
+            let shown = jobs.last
+            guard shown?.id != oldValue.last?.id || shown?.stage != oldValue.last?.stage else { return }
             updateIcon()
-            DispatchQueue.main.async { self.pill.show(stage) }
+            DispatchQueue.main.async { self.pill.show(shown) }
         }
     }
     var waiting: [UUID: Job] = [:] // finished, waiting for an earlier dictation to paste
@@ -109,6 +116,8 @@ struct Job {
         updateIcon()
         AVCaptureDevice.requestAccess(for: .audio) { ok in log("mic access: \(ok)") }
         recorder.onLevel = { [weak self] l in self?.pill.level(l) }
+        pill.onCancel = { [weak self] in self?.cancelShown() }
+        pill.onSkip = { [weak self] in self?.skipShown() }
         if !CGPreflightListenEventAccess() { log("input monitoring not granted; requesting"); CGRequestListenEventAccess() }
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         if !AXIsProcessTrustedWithOptions(opts) { log("accessibility not yet granted") }
@@ -161,31 +170,54 @@ struct Job {
             log("arabic not ready")
             // One attempt; the launch retries may have ended. Never downloads unless Arabic was added.
             if Store.shared.settings.arabicEnabled && !arabicEngine.isPreparing { prepareArabic(retry: false) }
-            NSSound.beep()
+            Sounds.beep()
             return
         }
         let s = Store.shared.settings
         do {
-            try recorder.start(micUID: s.micDeviceUID)
+            let session = try recorder.start(micUID: s.micDeviceUID)
             let dictation = kind == .dictate
             if dictation && s.cleanupEnabled { cleaners[s.provider]?.prewarm() } // no-op if one is waiting already
             var target = captureTarget()
             if !dictation { target.autoSend = false } // edit and translate never press Enter
-            let job = Job(id: UUID(), target: target, kind: kind, arabic: arabic, heldBy: heldBy)
+            var job = Job(id: UUID(), target: target, kind: kind, arabic: arabic, heldBy: heldBy)
+            if dictation && !arabic { job.live = startLiveWords(job.id, session: session) }
             pasteQueue.enqueue(job.id)
             jobs.append(job)
             if dictation {
                 checkTab(of: job)
                 if s.cleanupEnabled && s.useContext { readContext(of: job) }
             }
-            let tink = NSSound(named: "Tink")
-            tink?.play()
-            if s.muteWhileRecording { AudioMute.muteIfNeeded(after: tink?.duration ?? 0) } // after the sound is heard
+            let sound = Sounds.play("Tink")
+            if s.muteWhileRecording { AudioMute.muteIfNeeded(after: sound) } // after the sound is heard
         } catch {
             log("record start failed: \(errorKind(error))")
             AudioMute.restore()
-            NSSound.beep()
+            Sounds.beep()
         }
+    }
+
+    /// Live words for a dictation Parakeet will transcribe (the chosen engine, and ready), or nil. Without
+    /// VAD yet there are none: it loads in the background for the next dictation, never waited for.
+    func startLiveWords(_ id: UUID, session: Int) -> LiveWords? {
+        let s = Store.shared.settings
+        guard s.engine == .parakeet, parakeet.isReady else { return nil }
+        guard let vad = parakeet.vad else {
+            Task { [parakeet] in await parakeet.loadVAD() }
+            return nil
+        }
+        let live = LiveWords(recorder: recorder, session: session, engine: parakeet, vad: vad, boost: s.boostQuietSpeech) {
+            [weak self] text in self?.liveText(text, for: id)
+        }
+        Task { await live.start() }
+        return live
+    }
+
+    /// A dictation's live words so far: kept with it, and shown while it is the newest.
+    func liveText(_ text: String, for id: UUID) {
+        guard let i = jobIndex(id) else { return }
+        jobs[i].liveText = text
+        if i == jobs.count - 1 { pill.setLiveText(text) }
     }
 
     /// Reads what the dictation's app shows, off the main thread, for its cleanup. Cleanup never waits for
@@ -205,17 +237,17 @@ struct Job {
 
     func jobIndex(_ id: UUID) -> Int? { jobs.firstIndex { $0.id == id } }
 
-    /// Esc (and, from Task 14, the pill's X): cancels the newest dictation only. Earlier ones carry on.
+    /// Esc and the pill's X: cancel the newest dictation only. Earlier ones carry on.
     func cancelShown() {
         guard let job = jobs.last else { return }
         if job.stage == .recording { _ = recorder.stop(); AudioMute.restore() }
         settle(job.id, nil)
         job.task?.cancel()
         cleaners.values.forEach { $0.cancel(jobID: job.id) } // a no-op unless it is cleaning
-        NSSound(named: "Funk")?.play()
+        Sounds.play("Funk")
     }
 
-    /// A tap while processing (by default) and, from Task 14, a click on the pill: the newest dictation
+    /// A tap while processing (by default) and a click on the pill's "Cleaning": the newest dictation
     /// skips cleanup and pastes raw.
     func skipShown() {
         guard let i = jobs.indices.last else { return }
@@ -235,8 +267,9 @@ struct Job {
         guard let i = jobs.indices.last, jobs[i].stage == .recording else { return }
         let samples = recorder.stop()
         AudioMute.restore() // before the sound, so it is heard
-        NSSound(named: "Pop")?.play()
+        Sounds.play("Pop")
         let job = jobs[i]
+        if let live = job.live { Task { await live.stop() } } // no more chunks; `finish` uses the ones cut
         guard Double(samples.count) > 16000 * PressTracker.minRecording else { settle(job.id, nil); return } // too short: ignore
         let s = Store.shared.settings
         if s.keepRecordingsForAB { saveRecordingForAB(samples, arabic: job.arabic) } // as recorded, not boosted
@@ -245,34 +278,36 @@ struct Job {
         if boostRetry { refreshBoosting() }
         jobs[i].stage = .transcribing
         jobs[i].duration = Double(samples.count) / 16000
-        jobs[i].task = Task { @MainActor in await self.process(job.id, audio, engine, transcriber) }
+        jobs[i].task = Task { @MainActor in await self.process(job.id, samples, audio, engine, transcriber, live: job.live) }
         DispatchQueue.main.asyncAfter(deadline: .now() + transcribeDeadline(audioSeconds: Double(samples.count) / 16000)) {
             guard let i = self.jobIndex(job.id), self.jobs[i].stage == .transcribing else { return }
             log("transcribe timeout")
-            NSSound.beep()
+            Sounds.beep()
             self.jobs[i].task?.cancel()
             self.settle(job.id, nil) // a late transcript finds the job gone and is ignored
         }
     }
 
     /// Transcribes and cleans up one dictation, then settles it. Stops quietly once it is cancelled.
-    @MainActor private func process(_ id: UUID, _ samples: [Float], _ engine: EngineChoice, _ transcriber: Transcriber) async {
+    /// `recording`: as recorded; `audio`: what is transcribed whole (boosted when that setting is on).
+    @MainActor private func process(_ id: UUID, _ recording: [Float], _ audio: [Float], _ engine: EngineChoice,
+                                    _ transcriber: Transcriber, live: LiveWords?) async {
         var used = engine
         let raw: String
         do {
             do {
-                raw = try await transcribe(samples, engine, transcriber)
+                raw = try await transcribeFinal(recording, audio, engine, transcriber, live: live)
             } catch where engine == .base(.parakeet) && jobIndex(id) != nil && apple.isReady {
                 // Parakeet was ready but failed on this recording: try it once with Apple.
                 log("transcribe failed (parakeet): \(errorKind(error))")
                 log("fallback apple")
                 used = .base(.apple)
-                raw = try await transcribe(samples, used, apple)
+                raw = try await transcribe(audio, used, apple)
             }
         } catch {
             guard jobIndex(id) != nil else { return } // cancelled
             log("transcribe failed (\(used.name)): \(errorKind(error))")
-            NSSound.beep()
+            Sounds.beep()
             settle(id, nil)
             return
         }
@@ -286,7 +321,7 @@ struct Job {
             if let edited = await runOnce(id, .edit, Prompts.edit, editMessage(selected: selected, instruction: raw)) {
                 settle(id, withEdges(of: selected, edited))
             } else if jobIndex(id) != nil {
-                NSSound.beep() // the selection stays as it was: the instruction is never pasted over it
+                Sounds.beep() // the selection stays as it was: the instruction is never pasted over it
                 settle(id, nil)
             }
             return
@@ -348,6 +383,7 @@ struct Job {
     func settle(_ id: UUID, _ text: String?, raw: Bool = false) {
         guard let i = jobIndex(id) else { return }
         let job = jobs.remove(at: i)
+        if let live = job.live { Task { await live.stop() } }
         let ready: [(UUID, String)]
         if let text {
             waiting[id] = job
@@ -400,7 +436,7 @@ struct Job {
         let provider = Store.shared.settings.provider
         guard WarmCLI.locate(provider.rawValue) != nil else {
             log("\(action.rawValue): \(provider.rawValue) not found")
-            NSSound.beep()
+            Sounds.beep()
             return
         }
         guard action == .edit else { startRecording(arabic: arabicToggleOn, kind: .translate, heldBy: heldBy); return }
@@ -408,17 +444,17 @@ struct Job {
         Task { @MainActor in
             guard let selected = await AXContext.selectedText(pid: pid) else {
                 log("edit: no selected text")
-                NSSound.beep()
+                Sounds.beep()
                 return
             }
             // The edit replaces the selection in the app it came from: that app must still be in front.
             guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
                 log("edit: front app changed")
-                NSSound.beep()
+                Sounds.beep()
                 return
             }
             if let t = heldBy, self.releasedHolds.contains(t) { log("edit: released before recording"); return }
-            guard !self.isRecording else { NSSound.beep(); return } // another shortcut started recording meanwhile
+            guard !self.isRecording else { Sounds.beep(); return } // another shortcut started recording meanwhile
             log("edit: \(selected.count) chars selected")
             self.startRecording(arabic: self.arabicToggleOn, kind: .edit(selected: selected), heldBy: heldBy)
         }
@@ -430,7 +466,7 @@ struct Job {
         let previous = pasting
         pasting = Task { @MainActor in
             await previous?.value
-            guard let text = self.history.items.first?.text else { NSSound.beep(); return }
+            guard let text = self.history.items.first?.text else { Sounds.beep(); return }
             await Paster.paste(text, enter: false, typingFallback: Store.shared.settings.typingFallback)
         }
     }
@@ -480,7 +516,7 @@ struct Job {
             }
             guard NSWorkspace.shared.frontmostApplication?.processIdentifier != me else {
                 log("paste from history: no other app in front")
-                NSSound.beep()
+                Sounds.beep()
                 return
             }
             await Paster.paste(text, enter: false, typingFallback: Store.shared.settings.typingFallback)
@@ -528,7 +564,8 @@ struct Job {
                 Task { @MainActor in if self?.parakeet.model == model { self?.setup.progress(\.parakeet, p) } }
             }
         }, starting: { self.setup.parakeet = .preparing(nil) },
-           then: { self.setup.parakeet = .ready; self.refreshBoosting() }, failed: { self.setup.parakeet = .failed })
+           then: { self.setup.parakeet = .ready; self.refreshBoosting(); Task { await engine.loadVAD() } },
+           failed: { self.setup.parakeet = .failed })
     }
 
     /// Sets up Arabic in the background, with its progress in Settings; the first time, this downloads
@@ -591,6 +628,22 @@ struct Job {
             log("no engine ready; trying apple")
             return (.base(.apple), apple)
         }
+    }
+
+    /// The final text (spec §1): over 30 s with live words, the chunks plus the transcribed tail; otherwise,
+    /// or when a chunk failed, the whole recording.
+    private func transcribeFinal(_ recording: [Float], _ audio: [Float], _ engine: EngineChoice, _ transcriber: Transcriber,
+                                 live: LiveWords?) async throws -> String {
+        let seconds = Double(recording.count) / 16000
+        if let live, engine == .base(.parakeet), FinalText.useChunks(duration: seconds) {
+            let t0 = Date()
+            if let text = try await live.finish(recording) {
+                log(String(format: "transcribe (parakeet, chunks) %.2fs for %.1fs audio", Date().timeIntervalSince(t0), seconds))
+                return text
+            }
+            log("live words failed: transcribing the whole recording")
+        }
+        return try await transcribe(audio, engine, transcriber)
     }
 
     /// One engine's transcription, timed in the log.

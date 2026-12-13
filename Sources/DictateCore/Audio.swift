@@ -9,3 +9,55 @@ public enum AudioMath {
         return s.map { $0 * gain }
     }
 }
+
+/// Where a recording is cut into chunks for live words: at pauses, from Silero VAD's per-frame speech
+/// probabilities. Positions are sample indices at 16 kHz, counted from the first frame.
+public enum Chunker {
+    /// A pause is `silenceSec` or more of frames under `threshold`; the cut goes in its middle, and only
+    /// if the chunk it ends is at least `minChunk` long. A pause still running at the end of `speechProb`
+    /// counts (cut in the middle of what is there so far), so words show while the speaker pauses.
+    /// A chunk that reaches `maxChunk` without a pause is cut at its lowest-probability frame (its middle)
+    /// within the last 2 s before `maxChunk`.
+    public static func cutPoints(speechProb: [Float], frameSec: Double, minChunk: Double = 4, maxChunk: Double = 20,
+                                 silenceSec: Double = 0.5, threshold: Float = 0.5) -> [Int] {
+        // Positions in frames; a cut can fall in the middle of one (x.5).
+        let eps = 1e-9
+        let minF = minChunk / frameSec, maxF = maxChunk / frameSec, silF = silenceSec / frameSec, winF = 2 / frameSec
+        var cuts: [Double] = []
+        var last = 0.0
+        var runStart: Int? // first frame of the pause in progress
+        var i = 0
+        while i < speechProb.count {
+            if Double(i + 1) > last + maxF + eps { // frame i would make the chunk too long
+                let lo = max(Int((last + maxF - winF - eps).rounded(.up)), Int((last - eps).rounded(.up)))
+                let hi = max(lo, Int((last + maxF + eps).rounded(.down)) - 1)
+                let j = (lo...hi).min { speechProb[$0] < speechProb[$1] }!
+                last = Double(j) + 0.5
+                cuts.append(last)
+                runStart = nil
+                i = j + 1
+                continue
+            }
+            if speechProb[i] < threshold {
+                let start = runStart ?? i
+                runStart = start
+                let ends = i + 1 == speechProb.count || speechProb[i + 1] >= threshold
+                if ends && Double(i + 1 - start) >= silF - eps {
+                    let mid = Double(start + i + 1) / 2
+                    if mid - last >= minF - eps { last = mid; cuts.append(mid) }
+                }
+            } else {
+                runStart = nil
+            }
+            i += 1
+        }
+        return cuts.map { Int(($0 * frameSec * 16000).rounded()) }
+    }
+}
+
+/// How the final text of a Parakeet dictation is made.
+public enum FinalText {
+    /// Over 30 s: the live chunks plus the transcribed tail. Up to 30 s: the whole recording again,
+    /// which is as fast and sees every word in context.
+    public static func useChunks(duration: Double) -> Bool { duration > 30 }
+}

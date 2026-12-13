@@ -38,3 +38,48 @@ import Testing
         #expect(AudioMath.normalize(s) == s)
     }
 }
+
+@Suite struct ChunkerTests {
+    /// 0.25 s frames (4000 samples at 16 kHz) keep the expected cut points round.
+    private let frame = 0.25
+    private func frames(_ seconds: Double, _ p: Float) -> [Float] { Array(repeating: p, count: Int(seconds / 0.25)) }
+    private func sample(_ seconds: Double) -> Int { Int(seconds * 16000) }
+
+    @Test func cutsAtSilenceMiddle() {
+        // 6 s speech, 1 s pause, 6 s speech: one cut, in the middle of the pause.
+        let p = frames(6, 0.9) + frames(1, 0.1) + frames(6, 0.9)
+        #expect(Chunker.cutPoints(speechProb: p, frameSec: frame) == [sample(6.5)])
+    }
+
+    @Test func noCutBeforeMinChunk() {
+        // A pause 2.5 s in is too early for a 4 s minimum; the next one (8.5 s) is far enough from the start.
+        let p = frames(2, 0.9) + frames(1, 0.1) + frames(5, 0.9) + frames(1, 0.1) + frames(2, 0.9)
+        #expect(Chunker.cutPoints(speechProb: p, frameSec: frame) == [sample(8.5)])
+        #expect(Chunker.cutPoints(speechProb: frames(2, 0.9) + frames(1, 0.1) + frames(3, 0.9), frameSec: frame) == [])
+    }
+
+    @Test func shortPauseIsNoCut() {
+        // 0.25 s of silence is under the 0.5 s a pause needs.
+        let p = frames(6, 0.9) + frames(0.25, 0.1) + frames(6, 0.9)
+        #expect(Chunker.cutPoints(speechProb: p, frameSec: frame) == [])
+    }
+
+    @Test func forcedCutAtMaxChunk() {
+        // 25 s without a pause: one cut, at the lowest frame within the 2 s before 20 s (18.0–20.0 s).
+        // A lower dip earlier (10 s) is outside that window and ignored.
+        var p = frames(25, 0.9)
+        p[40] = 0.52 // 10.0–10.25 s
+        p[74] = 0.7  // 18.5–18.75 s
+        p[76] = 0.6  // 19.0–19.25 s: the lowest in the window
+        #expect(Chunker.cutPoints(speechProb: p, frameSec: frame) == [sample(19.125)])
+    }
+
+    @Test func noForcedCutAtExactlyMaxChunk() {
+        #expect(Chunker.cutPoints(speechProb: frames(20, 0.9), frameSec: frame) == [])
+    }
+
+    @Test func thirtySecondsRetranscribesWhole() {
+        #expect(FinalText.useChunks(duration: 30) == false)
+        #expect(FinalText.useChunks(duration: 30.1) == true)
+    }
+}

@@ -25,6 +25,8 @@ final class ParakeetEngine: Transcriber {
     private var preparing: Task<Void, Error>? // the setup in progress: a second call joins it
     private var ctc: CtcModels?                     // the boosting model, kept while the dictionary has words
     private var boosting: VocabularyBoostingSession? // nil = transcribe without boosting
+    private var vadManager: VadManager? // Silero VAD for live words
+    private var vadLoading = false
 
     init(model: String) { self.model = model }
 
@@ -77,6 +79,35 @@ final class ParakeetEngine: Transcriber {
     func transcribe(_ samples: [Float]) async throws -> String {
         guard let (engine, boosting) = lock.withLock({ loaded.map { ($0, self.boosting) } }) else { throw TranscriberError.notReady }
         return try await Self.run(engine, samples, boosting: boosting)
+    }
+
+    // MARK: Live words
+
+    /// Silero VAD, once `loadVAD` has loaded it. Without it a dictation gets no live words and its whole
+    /// recording is transcribed at the end.
+    var vad: VadManager? { lock.withLock { vadManager } }
+
+    /// Loads Silero VAD (~2 MB, downloaded into models/ the first time) unless it is loaded or loading.
+    /// A failure is logged (kind only) and leaves live words off until the next call. Never awaited by a
+    /// dictation.
+    func loadVAD() async {
+        let go = lock.withLock { () -> Bool in
+            guard vadManager == nil, !vadLoading else { return false }
+            vadLoading = true
+            return true
+        }
+        guard go else { return }
+        defer { lock.withLock { vadLoading = false } }
+        do {
+            let models = try await ModelHub.loadModels(.vad, modelNames: Array(ModelNames.VAD.requiredModels),
+                                                       directory: Self.directory)
+            guard let model = models[ModelNames.VAD.sileroVadFile] else { throw VadError.modelLoadingFailed }
+            let manager = VadManager(vadModel: model)
+            lock.withLock { vadManager = manager }
+            log("vad ready")
+        } catch {
+            log("vad prepare failed: \(errorKind(error))")
+        }
     }
 
     // MARK: Dictionary boosting

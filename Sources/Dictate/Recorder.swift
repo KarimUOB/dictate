@@ -11,13 +11,16 @@ final class Recorder {
     private let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
     private let lock = NSLock()
     private var samples: [Float] = []
+    private var session = 0 // counts recordings, so a reader of an earlier one can't read this one
     private(set) var running = false
     var onLevel: ((Float) -> Void)?
 
     /// `micUID`: the microphone chosen in Settings (nil: the system default). A chosen microphone that is
     /// gone, or gives no audio format, falls back to the system default (logged as `mic fallback`).
-    func start(micUID: String?) throws {
-        lock.lock(); samples.removeAll(keepingCapacity: true); lock.unlock()
+    /// Returns the new recording's session, for `samples(from:session:)`.
+    @discardableResult
+    func start(micUID: String?) throws -> Int {
+        lock.lock(); samples.removeAll(keepingCapacity: true); session += 1; let current = session; lock.unlock()
         let chosen = micUID.flatMap(Self.device(uid:))
         if micUID != nil && chosen == nil { log("mic fallback") }
         var fmt = use(chosen ?? Self.defaultInput())
@@ -35,6 +38,15 @@ final class Recorder {
         engine.prepare()
         try engine.start()
         running = true
+        return current
+    }
+
+    /// A copy of the recording so far from sample `start` on, while it is still recording (live words).
+    /// Empty once `session`'s recording has stopped or another has started. Callable from any thread.
+    func samples(from start: Int, session: Int) -> [Float] {
+        lock.lock(); defer { lock.unlock() }
+        guard session == self.session, start < samples.count else { return [] }
+        return Array(samples[start...])
     }
 
     private func append(_ buf: AVAudioPCMBuffer) {

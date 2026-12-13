@@ -100,7 +100,7 @@ struct HistoryPage: View {
         Task {
             let ok = await app.reclean(item.raw)
             cleaning.remove(item.date)
-            if !ok { failed.insert(item.date); NSSound.beep() }
+            if !ok { failed.insert(item.date); Sounds.beep() }
         }
     }
 }

@@ -46,7 +46,7 @@ struct ShortcutRecorder: View {
     /// listening, if no window is key.
     static func begin(refused: @escaping (String) -> Void, _ done: @escaping (Trigger?) -> Void) -> Bool {
         end(nil)
-        guard let window = NSApp.keyWindow else { NSSound.beep(); return false }
+        guard let window = NSApp.keyWindow else { Sounds.beep(); return false }
         active = true
         fnDown = false
         self.done = done
@@ -77,7 +77,7 @@ struct ShortcutRecorder: View {
 
     /// Turns the key down and keeps listening.
     private static func refuse(_ reason: String) {
-        NSSound.beep()
+        Sounds.beep()
         refused?(reason)
     }
 
