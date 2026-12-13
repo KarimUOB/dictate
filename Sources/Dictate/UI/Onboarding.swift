@@ -52,6 +52,8 @@ struct OnboardingView: View {
     @ObservedObject var store = Store.shared
     @State private var status: Status
     @State private var tryText = ""
+    @State private var testing = false
+    @State private var testResult: String?
     @FocusState private var tryFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -250,11 +252,21 @@ struct OnboardingView: View {
 
     private var cleanup: some View {
         Step("AI Cleanup", found != nil && store.settings.cleanupEnabled ? .done : .optional) {
-            if let found {
-                Text("Found \(found.rawValue)")
-                Text("Your dictated text is sent to Claude or ChatGPT through your own login.")
-            } else {
-                Text("Install Claude Code or Codex to enable")
+            VStack(alignment: .leading, spacing: 6) {
+                if let found {
+                    Text("Found \(found == .claude ? "Claude Code" : "Codex")")
+                    Text("Your dictated text is sent to Claude or ChatGPT through your own login.")
+                    HStack(spacing: 8) {
+                        Button(testing ? "Testing…" : "Test") { test(found) }.disabled(testing)
+                        if let testResult { Text(testResult).foregroundStyle(.secondary) }
+                    }
+                } else {
+                    Text("Optional: install Claude Code or Codex, sign in once in Terminal, and Dictate finds it here.")
+                    HStack(spacing: 12) {
+                        Link("Get Claude Code", destination: URL(string: "https://docs.anthropic.com/en/docs/claude-code/setup")!)
+                        Link("Get Codex", destination: URL(string: "https://github.com/openai/codex#quickstart")!)
+                    }
+                }
             }
         } control: {
             if let found {
@@ -267,6 +279,26 @@ struct OnboardingView: View {
                 .toggleStyle(.switch)
                 .labelsHidden()
             }
+        }
+    }
+
+    /// Cleans one sample sentence with `p`'s CLI: proves it is installed AND signed in.
+    private func test(_ p: Provider) {
+        testing = true
+        testResult = nil
+        Task {
+            do {
+                _ = try await WarmCLI.runCold(p, app.cliConfig(p, systemPrompt: app.cleanupPrompt()),
+                                              message: userMessage(CleanupInput(transcript: "um so this is a test", style: .standard, context: nil)))
+                testResult = "Works ✓"
+            } catch WarmCLI.Failure.timedOut {
+                testResult = "No answer in 20 s. Check your connection."
+            } catch {
+                testResult = p == .claude ? "Not working. In Terminal, run claude and sign in."
+                                          : "Not working. In Terminal, run codex login."
+                log("setup test (\(p.rawValue)) failed: \(WarmCLI.kind(error))")
+            }
+            testing = false
         }
     }
 
