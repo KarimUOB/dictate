@@ -90,7 +90,8 @@ final class Recorder {
         return engine.inputNode.outputFormat(forBus: 0)
     }
 
-    private static func device(uid: String) -> AudioDeviceID? {
+    /// The audio device with this UID, nil if it isn't connected.
+    static func device(uid: String) -> AudioDeviceID? {
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyTranslateUIDToDevice,
                                                  mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
         var cfUID = uid as CFString

@@ -33,11 +33,20 @@ enum AudioMute {
         try? FileManager.default.removeItem(at: ledgerURL)
     }
 
-    /// At launch: a mute.json left behind means Dictate quit while recording without restoring.
+    /// At launch: a mute.json left behind means Dictate quit while recording without restoring. Unmutes the
+    /// device it names (not found: unplugged, left alone), or the default output for a ledger without one.
     static func onLaunch() {
         guard FileManager.default.fileExists(atPath: ledgerURL.path) else { return }
         let ledger = try? JSONDecoder().decode(MuteLedger.self, from: Data(contentsOf: ledgerURL))
-        if MuteLedger.onLaunch(ledger), let device = defaultOutput() {
+        let device: AudioObjectID?
+        switch MuteLedger.onLaunch(ledger) {
+        case nil: device = nil
+        case .device(let uid)?:
+            device = Recorder.device(uid: uid)
+            if device == nil { log("muted output device not found after an unclean exit") }
+        case .defaultOutput?: device = defaultOutput()
+        }
+        if let device {
             log(set(device, muted: false) ? "unmuted after an unclean exit" : "unmute after an unclean exit failed")
         }
         try? FileManager.default.removeItem(at: ledgerURL)
@@ -48,7 +57,8 @@ enum AudioMute {
         guard let already = isMuted(device) else { log("mute: output device has no mute control"); return }
         guard !already else { return } // the user's own mute: leave it, and leave it on afterwards
         do {
-            try JSONEncoder().encode(MuteLedger(weMuted: true, priorMuted: false)).write(to: ledgerURL, options: .atomic)
+            let ledger = MuteLedger(weMuted: true, priorMuted: false, deviceUID: uid(of: device))
+            try JSONEncoder().encode(ledger).write(to: ledgerURL, options: .atomic)
         } catch {
             log("mute skipped: mute.json write failed (\(errorKind(error)))") // no ledger, no crash recovery
             return
@@ -69,6 +79,17 @@ enum AudioMute {
         var size = UInt32(MemoryLayout<AudioObjectID>.size)
         let err = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device)
         return err == noErr && device != kAudioObjectUnknown ? device : nil
+    }
+
+    /// The device's persistent UID, nil if it can't be read.
+    private static func uid(of device: AudioObjectID) -> String? {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDeviceUID,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var uid: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &uid) == noErr, let uid else { return nil }
+        return uid.takeRetainedValue() as String
     }
 
     /// nil: the device has no mute control that can be set.
