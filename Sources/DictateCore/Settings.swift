@@ -69,6 +69,12 @@ public struct Settings: Codable, Equatable, Sendable {
 public extension Settings {
     static let defaults = Settings()
 
+    /// The language the translate shortcut writes: "Translate to", or English when it is empty.
+    var translateLanguage: String {
+        let t = translateTo.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? "English" : t
+    }
+
     /// Each key is read on its own: a missing or unreadable one keeps its default, so files from
     /// older and newer versions still load. A new field must get a line here.
     init(from decoder: Decoder) throws {

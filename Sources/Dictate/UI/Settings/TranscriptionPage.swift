@@ -36,6 +36,16 @@ struct TranscriptionPage: View {
                     SetupRow(title: "Arabic model", phase: setup.arabic) { app.prepareArabic() }
                     Toggle("Dictate in Arabic", isOn: $store.settings.arabicActive).disabled(setup.arabic != .ready)
                     Note("Also in the menu. A shortcut set to \u{201C}Dictate in Arabic\u{201D} uses Arabic either way.")
+                    HStack {
+                        Spacer()
+                        Button("Remove Arabic") {
+                            var s = store.settings
+                            s.arabicEnabled = false
+                            s.arabicActive = false
+                            store.settings = s
+                        }
+                    }
+                    Note("Turns Arabic off and hides it. Apple's Arabic model stays on this Mac; macOS manages it.")
                 } else {
                     LabeledContent("Arabic") { Button("Add Arabic") { store.settings.arabicEnabled = true } }
                     Note("Downloads Apple's Arabic model, then shows a switch for dictating in Arabic.")

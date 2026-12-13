@@ -101,6 +101,16 @@ import Testing
         #expect(try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(s)) == s)
     }
 
+    @Test func emptyTranslateToMeansEnglish() {
+        var s = Settings.defaults
+        for empty in ["", "   ", "\n"] {
+            s.translateTo = empty
+            #expect(s.translateLanguage == "English")
+        }
+        s.translateTo = " French "
+        #expect(s.translateLanguage == "French")
+    }
+
     @Test func newUserGetsDefaults() {
         #expect(Settings.migrated(existingUser: false, oldCleanup: nil, oldAutoSend: nil, t3Port: 3773) == .defaults)
     }

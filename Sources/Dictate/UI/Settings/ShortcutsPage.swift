@@ -24,7 +24,7 @@ struct ShortcutsPage: View {
                         ShortcutRecorder(trigger: Binding(get: { b.trigger }, set: { if let t = $0 { setTrigger(t, of: b) } }))
                         Spacer()
                         Picker("Action", selection: Binding(get: { b.action }, set: { a in update(b) { $0.action = a } })) {
-                            ForEach(Action.allCases, id: \.self) { Text($0.title).tag($0) }
+                            ForEach(actions(keeping: b.action), id: \.self) { Text($0.title).tag($0) }
                         }
                         .labelsHidden().frame(width: 160)
                         Picker("Press", selection: Binding(get: { b.mode }, set: { m in update(b) { $0.mode = m } })) {
@@ -42,7 +42,7 @@ struct ShortcutsPage: View {
             }
             Section("New Shortcut") {
                 LabeledContent("Shortcut") { ShortcutRecorder(trigger: $newTrigger) }
-                Picker("Action", selection: $newAction) { ForEach(Action.allCases, id: \.self) { Text($0.title).tag($0) } }
+                Picker("Action", selection: $newAction) { ForEach(actions(keeping: newAction), id: \.self) { Text($0.title).tag($0) } }
                 Picker("Press", selection: $newMode) { ForEach(PressMode.allCases, id: \.self) { Text($0.title).tag($0) } }
                 HStack {
                     Spacer()
@@ -57,6 +57,11 @@ struct ShortcutsPage: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    /// "Dictate in Arabic" is offered once Arabic is added, and stays listed where it is already chosen.
+    private func actions(keeping current: Action) -> [Action] {
+        Action.allCases.filter { $0 != .dictateArabic || store.settings.arabicEnabled || $0 == current }
     }
 
     private func update(_ b: ShortcutBinding, _ change: (inout ShortcutBinding) -> Void) {

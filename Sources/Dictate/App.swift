@@ -152,7 +152,7 @@ struct Job {
         engineWatch = Store.shared.$settings.map { ($0.engine, $0.parakeetModel) }.removeDuplicates { $0 == $1 }.dropFirst()
             .receive(on: RunLoop.main).sink { [weak self] _ in self?.switchEngine() }
         arabicWatch = Store.shared.$settings.map(\.arabicEnabled).removeDuplicates().dropFirst()
-            .receive(on: RunLoop.main).sink { [weak self] on in if on { self?.prepareArabic() } }
+            .receive(on: RunLoop.main).sink { [weak self] on in if on { self?.prepareArabic() } else { self?.arabicPrep?.cancel() } }
         // First launch: no tap attempt before both permissions are given (the timer below installs it then).
         if !firstLaunch || (AXIsProcessTrusted() && CGPreflightListenEventAccess()) { installTap() }
         // Keep retrying until Accessibility is granted, so no restart is needed.
@@ -179,14 +179,14 @@ struct Job {
     /// Arabic that isn't ready beeps at once instead of recording, and its setup starts in the background.
     /// `heldBy`: the push-to-talk press it comes from.
     func startRecording(arabic: Bool, kind: Job.Kind = .dictate, heldBy: Trigger? = nil) {
-        if arabic && !arabicEngine.isReady {
-            log("arabic not ready")
+        let s = Store.shared.settings
+        if arabic && !(s.arabicEnabled && arabicEngine.isReady) { // removed Arabic stays off, even if loaded
+            log(s.arabicEnabled ? "arabic not ready" : "arabic not added")
             // One attempt; the launch retries may have ended. Never downloads unless Arabic was added.
-            if Store.shared.settings.arabicEnabled && !arabicEngine.isPreparing { prepareArabic(retry: false) }
+            if s.arabicEnabled && !arabicEngine.isPreparing { prepareArabic(retry: false) }
             Sounds.beep()
             return
         }
-        let s = Store.shared.settings
         do {
             let session = try recorder.start(micUID: s.micDeviceUID)
             let dictation = kind == .dictate
@@ -343,7 +343,7 @@ struct Job {
             if jobs[i].skipCleanup { settle(id, expanded(raw), raw: true); return }
             jobs[i].stage = .cleaning
             let message = userMessage(CleanupInput(transcript: raw, style: .standard, context: nil))
-            let translated = await runOnce(id, .translate, Prompts.translate(Store.shared.settings.translateTo), message)
+            let translated = await runOnce(id, .translate, Prompts.translate(Store.shared.settings.translateLanguage), message)
             settle(id, translated ?? expanded(raw), raw: translated == nil) // failed: the speech as it was said
             return
         }
@@ -502,14 +502,18 @@ struct Job {
     }
 
     /// History's Re-clean: cleans `raw` again with the chosen provider's CLI (whether or not cleanup is on),
-    /// then pastes it like Paste again. False when the cleanup failed (logged, kind only).
+    /// runs the script hook on it like any paste, adds it to the history (so Paste last uses it), then pastes
+    /// it like Paste again. False when the cleanup failed (logged, kind only).
     func reclean(_ raw: String) async -> Bool {
-        let p = Store.shared.settings.provider, started = Date()
+        let s = Store.shared.settings, p = s.provider, started = Date()
         let message = userMessage(CleanupInput(transcript: raw, style: .standard, context: nil))
         do {
             let cleaned = try await WarmCLI.runCold(p, cliConfig(p, systemPrompt: cleanupPrompt()), message: message)
             log(String(format: "reclean (%@) %.2fs, %d -> %d chars", p.rawValue, Date().timeIntervalSince(started), raw.count, cleaned.count))
-            pasteFromSettings(expanded(cleaned))
+            let hook = s.scriptHookPath ?? ""
+            let text = hook.isEmpty ? expanded(cleaned) : await ScriptHook.run(hook, expanded(cleaned))
+            history.add(Item(text: text, raw: raw, date: Date(), kind: .reclean))
+            pasteFromSettings(text)
             return true
         } catch {
             log(String(format: "reclean (%@) failed: %@ after %.1fs", p.rawValue, WarmCLI.kind(error), Date().timeIntervalSince(started)))

@@ -79,8 +79,8 @@ extension App {
     }
 
     /// The app's main menu. Never shown (Dictate has no Dock icon or menu bar of its own), but its key
-    /// equivalents are what make ⌘Q and ⌘Z ⇧⌘Z ⌘X ⌘C ⌘V ⌘A work in Dictate's windows. Edit actions go to
-    /// the first responder (the focused text field).
+    /// equivalents are what make ⌘Q, ⌘W and ⌘Z ⇧⌘Z ⌘X ⌘C ⌘V ⌘A work in Dictate's windows. Edit actions go to
+    /// the first responder (the focused text field); Close to the key window.
     func installMainMenu() {
         let appMenu = NSMenu()
         appMenu.addItem(NSMenuItem(title: "Quit Dictate", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
@@ -94,8 +94,10 @@ extension App {
         edit.addItem(NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
         edit.addItem(NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
         edit.addItem(NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+        let window = NSMenu(title: "Window")
+        window.addItem(NSMenuItem(title: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
         let main = NSMenu()
-        for (title, submenu) in [("Dictate", appMenu), ("Edit", edit)] {
+        for (title, submenu) in [("Dictate", appMenu), ("Edit", edit), ("Window", window)] {
             let top = NSMenuItem(title: title, action: nil, keyEquivalent: "")
             top.submenu = submenu
             main.addItem(top)

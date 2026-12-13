@@ -4,8 +4,9 @@ import Foundation
 // MARK: - History
 
 struct Item: Codable, Identifiable {
-    /// What made it. An edit's `raw` is the spoken instruction, not a transcript to clean.
-    enum Kind: String, Codable { case dictation, edit, translate }
+    /// What made it. An edit's `raw` is the spoken instruction, not a transcript to clean. A re-clean is a
+    /// dictation cleaned again from History (its `raw` is that dictation's transcript).
+    enum Kind: String, Codable { case dictation, edit, translate, reclean }
     let text: String
     let raw: String
     let date: Date
