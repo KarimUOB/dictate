@@ -98,6 +98,7 @@ import Testing
         s.arabicActive = true
         s.arabicModel = .cohere
         s.cleanupEnabled = true
+        s.skipCleanupOffline = false
         s.provider = .codex
         s.claudeModel = "claude-x"
         s.codexModel = "codex-x"

@@ -49,6 +49,7 @@ public struct Settings: Codable, Equatable, Sendable {
     public var arabicActive = false // the Arabic toggle: `.dictate` uses Arabic (only while arabicEnabled)
     public var arabicModel = ArabicModel.apple
     public var cleanupEnabled = false
+    public var skipCleanupOffline = true // no internet: paste the transcript, don't wait on the CLI
     public var provider = Provider.claude
     public var claudeModel = ModelCatalog.recommendedModel(.claude)
     public var codexModel = "" // "" = the recommended model
@@ -124,6 +125,7 @@ public extension Settings {
         read(.arabicActive, &arabicActive)
         read(.arabicModel, &arabicModel)
         read(.cleanupEnabled, &cleanupEnabled)
+        read(.skipCleanupOffline, &skipCleanupOffline)
         read(.provider, &provider)
         read(.claudeModel, &claudeModel)
         read(.codexModel, &codexModel)

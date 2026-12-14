@@ -21,6 +21,9 @@ struct CleanupPage: View {
                 ToggleRow(symbol: "sparkles", title: "Clean up dictations with AI",
                           detail: "Your dictated text is sent to Claude or ChatGPT through your own login.",
                           isOn: $store.settings.cleanupEnabled)
+                ToggleRow(symbol: "wifi.slash", title: "Skip cleanup when offline",
+                          detail: "With no internet, Dictate pastes what you said straight away instead of waiting on the AI.",
+                          isOn: $store.settings.skipCleanupOffline)
             }
             CardSection("Provider") {
                 CardRow(symbol: "person.crop.circle", title: "Provider") {

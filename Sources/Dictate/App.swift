@@ -37,6 +37,7 @@ import AppKit
 import ApplicationServices
 import Combine
 import DictateCore
+import Network
 import Security
 
 // MARK: - App
@@ -87,6 +88,8 @@ struct Job {
     var dictWatch: Any?
     var snipWatch: Any?
     var cleanupWatch: Any?
+    let network = NWPathMonitor()
+    var online = true
     var boostWatch: Any?
     var engineWatch: Any?
     var arabicWatch: Any?
@@ -119,6 +122,11 @@ struct Job {
     }
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        network.pathUpdateHandler = { [weak self] path in
+            let up = path.status == .satisfied
+            DispatchQueue.main.async { self?.online = up }
+        }
+        network.start(queue: .global(qos: .utility))
         try? FileManager.default.createDirectory(at: appSupport, withIntermediateDirectories: true)
         _ = Store.shared // load settings.json, or migrate on first run
         AudioMute.onLaunch() // unmute if Dictate died while recording
@@ -388,6 +396,7 @@ struct Job {
         guard s.cleanupEnabled, !jobs[i].skipCleanup, let cli = cleaners[s.provider], cli.isInstalled else {
             settle(id, expanded(raw)); return
         }
+        if s.skipCleanupOffline && !online { log("offline, cleanup skipped"); settle(id, expanded(raw)); return }
         if s.skipShortDictations && CleanupPolicy.shouldSkip(raw) {
             settle(id, expanded(CleanupPolicy.quickFormat(raw))); return
         }
