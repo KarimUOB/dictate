@@ -8,6 +8,7 @@ import DictateCore
 final class Recorder {
     private var engine = AVAudioEngine()
     private var engineDevice: AudioDeviceID? // the input `engine` was pointed at; nil until it has been
+    private var defaultAtEngine: AudioDeviceID? // the system default input when `engine` was made for it
     private var converter: AVAudioConverter?
     private let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
     private let lock = NSLock()
@@ -84,7 +85,12 @@ final class Recorder {
     /// nil: the system default, on a fresh engine left alone (setting the default device explicitly gives a
     /// tap that never receives audio).
     private func use(_ device: AudioDeviceID?) -> AVAudioFormat {
-        if device == nil, engineDevice != nil { engine = AVAudioEngine(); engineDevice = nil }
+        if device == nil {
+            // A fresh engine whenever the system default changed (AirPods in or out): the old one stays
+            // bound to the device that was default when it was made, and gets silence from it.
+            let now = Self.defaultInput()
+            if engineDevice != nil || now != defaultAtEngine { engine = AVAudioEngine(); engineDevice = nil; defaultAtEngine = now }
+        }
         if var id = device, id != engineDevice {
             engine = AVAudioEngine()
             engineDevice = nil
@@ -95,6 +101,15 @@ final class Recorder {
             }
         }
         return engine.inputNode.outputFormat(forBus: 0)
+    }
+
+    /// The system's default input device right now.
+    static func defaultInput() -> AudioDeviceID? {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice,
+                                                 mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var id = AudioDeviceID(kAudioObjectUnknown), size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        let err = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &id)
+        return err == noErr && id != kAudioObjectUnknown ? id : nil
     }
 
     /// The audio device with this UID, nil if it isn't connected.

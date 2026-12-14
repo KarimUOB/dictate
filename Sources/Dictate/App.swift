@@ -328,6 +328,9 @@ struct Job {
         let job = jobs[i]
         if let live = job.live { Task { await live.stop() } } // no more chunks; `finish` uses the ones cut
         guard Double(samples.count) > 16000 * PressTracker.minRecording else { log("too short, ignored"); settle(job.id, nil); return }
+        // Exact zeros: the mic is off (a closed MacBook lid keeps its mic listed but silent). Say so in the panel.
+        panel.micSilent = !samples.contains { $0 != 0 }
+        if panel.micSilent { log("mic gave pure silence"); Sounds.beep(); settle(job.id, nil); return }
         let s = Store.shared.settings
         if s.keepRecordingsForAB { saveRecordingForAB(samples, arabic: job.arabic) } // as recorded, not boosted
         let audio = s.boostQuietSpeech ? AudioMath.normalize(samples) : samples

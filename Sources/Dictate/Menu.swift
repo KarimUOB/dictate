@@ -22,9 +22,16 @@ extension App {
         }
     }
 
-    /// The icon's click: opens the panel, or closes it.
+    /// The icon's click: opens the panel, or closes it. A double-click copies the latest dictation instead
+    /// (the first click's panel closes again) and shows a checkmark for a moment.
     @objc func togglePanel() {
-        if let b = statusItem.button { panel.toggle(self, from: b) }
+        guard let b = statusItem.button else { return }
+        guard NSApp.currentEvent?.clickCount == 2 else { panel.toggle(self, from: b); return }
+        panel.close()
+        guard let latest = history.items.first else { NSSound.beep(); return }
+        Paster.copy(latest.text)
+        b.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: "Copied")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self.updateIcon() }
     }
 
     /// The app's main menu. Never shown (Dictate has no Dock icon or menu bar of its own), but its key

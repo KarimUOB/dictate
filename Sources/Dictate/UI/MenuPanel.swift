@@ -14,6 +14,7 @@ import SwiftUI
     @Published var stage: Job.Stage?
     @Published var hotkeyOn = false
     @Published var online = true
+    @Published var micSilent = false // the last recording was exact zeros
     @Published var tab = PanelTab.home
     /// The app in front when the panel opened, while it is open; nil if that was Dictate.
     private(set) var covered: NSRunningApplication?
@@ -254,6 +255,18 @@ private struct HomeTab: View {
                     }
                 }
             }
+            if panel.micSilent {
+                Card {
+                    HStack(spacing: 12) {
+                        IconTile(symbol: "mic.slash.fill", tint: .orange)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Microphone gave no sound").font(.body.weight(.medium))
+                            Text("If your MacBook lid is closed its mic is off. Pick another microphone below.")
+                                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
             if let v = updater.available {
                 Button {
                     app.panel.close(handBack: false)
@@ -288,7 +301,7 @@ private struct HomeTab: View {
                             Text("Not connected").tag(Optional(uid))
                         }
                     }
-                    .labelsHidden().fixedSize()
+                    .labelsHidden().frame(maxWidth: 160) // long mic names truncate; the title keeps its line
                 }
                 CardRow(symbol: "sparkles", title: "AI cleanup", detail: cleanupNote) {
                     Toggle("AI cleanup", isOn: $store.settings.cleanupEnabled).toggleStyle(.switch).labelsHidden()
