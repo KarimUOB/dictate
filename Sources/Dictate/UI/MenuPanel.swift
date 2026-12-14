@@ -1,3 +1,4 @@
+import AVFoundation
 import AppKit
 import DictateCore
 import SwiftUI
@@ -12,6 +13,8 @@ import SwiftUI
 @MainActor final class MenuPanel: NSObject, ObservableObject, NSPopoverDelegate {
     @Published var stage: Job.Stage?
     @Published var hotkeyOn = false
+    @Published var online = true
+    @Published var tab = PanelTab.home
     /// The app in front when the panel opened, while it is open; nil if that was Dictate.
     private(set) var covered: NSRunningApplication?
     private let popover = NSPopover()
@@ -38,6 +41,7 @@ import SwiftUI
             host.sizingOptions = [.preferredContentSize]
             popover.contentViewController = host
         }
+        tab = .home // every open starts on Home
         let front = NSWorkspace.shared.frontmostApplication
         covered = front?.processIdentifier == getpid() ? nil : front
         popover.appearance = NSApp.effectiveAppearance // the system's light or dark, not the menu bar's
@@ -113,7 +117,7 @@ extension WordDictionary {
 
 // MARK: - Views
 
-private enum PanelTab: CaseIterable {
+enum PanelTab: CaseIterable {
     case home, history, vocabulary
 
     var title: String {
@@ -137,7 +141,6 @@ struct PanelView: View {
     let app: App
     @ObservedObject var panel: MenuPanel
     @ObservedObject var store = Store.shared
-    @State private var tab = PanelTab.home
 
     var body: some View {
         VStack(spacing: 14) {
@@ -148,7 +151,7 @@ struct PanelView: View {
             }
             tabBar
             ScrollView {
-                switch tab {
+                switch panel.tab {
                 case .home: HomeTab(app: app, panel: panel, setup: app.setup, history: app.history)
                 case .history: HistoryTab(app: app, history: app.history)
                 case .vocabulary: VocabularyTab(app: app)
@@ -184,18 +187,18 @@ struct PanelView: View {
     private var tabBar: some View {
         HStack(spacing: 4) {
             ForEach(PanelTab.allCases, id: \.self) { t in
-                Button { tab = t } label: {
+                Button { panel.tab = t } label: {
                     Image(systemName: t.symbol).font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(tab == t ? Color.accentColor : Color.secondary)
+                        .foregroundStyle(panel.tab == t ? Color.accentColor : Color.secondary)
                         .frame(maxWidth: .infinity, minHeight: 34)
-                        .background(tab == t ? Color.accentColor.opacity(0.18) : .clear,
+                        .background(panel.tab == t ? Color.accentColor.opacity(0.18) : .clear,
                                     in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(t.title)
                 .accessibilityLabel(t.title)
-                .accessibilityAddTraits(tab == t ? .isSelected : [])
+                .accessibilityAddTraits(panel.tab == t ? .isSelected : [])
             }
         }
         .padding(5)
@@ -233,6 +236,7 @@ private struct HomeTab: View {
     @ObservedObject var history: History
     @ObservedObject var updater = Updater.shared
     @ObservedObject var store = Store.shared
+    @State private var mics: [AVCaptureDevice] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -276,7 +280,17 @@ private struct HomeTab: View {
             }
             SectionHeader("Quick settings")
             Card {
-                CardRow(symbol: "sparkles", title: "AI cleanup", detail: store.settings.provider == .claude ? "Claude" : "Codex") {
+                CardRow(symbol: "mic", title: "Microphone") {
+                    Picker("Microphone", selection: $store.settings.micDeviceUID) {
+                        Text("System default").tag(String?.none)
+                        ForEach(mics, id: \.uniqueID) { Text($0.localizedName).tag(Optional($0.uniqueID)) }
+                        if let uid = store.settings.micDeviceUID, !mics.contains(where: { $0.uniqueID == uid }) {
+                            Text("Not connected").tag(Optional(uid))
+                        }
+                    }
+                    .labelsHidden().fixedSize()
+                }
+                CardRow(symbol: "sparkles", title: "AI cleanup", detail: cleanupNote) {
                     Toggle("AI cleanup", isOn: $store.settings.cleanupEnabled).toggleStyle(.switch).labelsHidden()
                 }
                 CardRow(symbol: "speaker.slash", title: "Mute while recording") {
@@ -297,6 +311,15 @@ private struct HomeTab: View {
                     .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity)
             }
         }
+        .onAppear {
+            mics = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified).devices
+        }
+    }
+
+    private var cleanupNote: String {
+        let s = store.settings
+        if s.cleanupEnabled && s.skipCleanupOffline && !panel.online { return "Offline: skipped until you're back online" }
+        return s.provider == .claude ? "Claude" : "Codex"
     }
 
     private var chevron: some View {

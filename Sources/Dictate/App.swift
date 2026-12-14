@@ -89,7 +89,7 @@ struct Job {
     var snipWatch: Any?
     var cleanupWatch: Any?
     let network = NWPathMonitor()
-    var online = true
+    var online: Bool { panel.online }
     var boostWatch: Any?
     var engineWatch: Any?
     var arabicWatch: Any?
@@ -124,7 +124,7 @@ struct Job {
     func applicationDidFinishLaunching(_ n: Notification) {
         network.pathUpdateHandler = { [weak self] path in
             let up = path.status == .satisfied
-            DispatchQueue.main.async { self?.online = up }
+            DispatchQueue.main.async { self?.panel.online = up }
         }
         network.start(queue: .global(qos: .utility))
         try? FileManager.default.createDirectory(at: appSupport, withIntermediateDirectories: true)
