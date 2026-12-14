@@ -41,6 +41,7 @@ enum Paster {
         }
         try? await Task.sleep(until: restoreAt)
         guard ClipboardPolicy.shouldRestore(changeCountAfterOurWrite: ours, current: pb.changeCount) else { return }
+        if Store.shared.settings.keepOnClipboard { copy(text); return } // a normal copy: clipboard managers keep it
         pb.clearContents()
         let items = saved.map { m -> NSPasteboardItem in
             let it = NSPasteboardItem()

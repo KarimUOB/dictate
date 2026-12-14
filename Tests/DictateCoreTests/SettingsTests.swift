@@ -112,6 +112,7 @@ import Testing
         s.muteWhileRecording = false
         s.boostQuietSpeech = false
         s.typingFallback = false
+        s.keepOnClipboard = true
         s.showStats = false
         s.scriptHookPath = "/tmp/hook.sh"
         s.micDeviceUID = "mic-1"

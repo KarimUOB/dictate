@@ -63,6 +63,7 @@ public struct Settings: Codable, Equatable, Sendable {
     public var muteWhileRecording = true
     public var boostQuietSpeech = true
     public var typingFallback = true
+    public var keepOnClipboard = false // the dictation stays on the clipboard after pasting
     public var showStats = true
     public var scriptHookPath: String? = nil
     public var micDeviceUID: String? = nil
@@ -139,6 +140,7 @@ public extension Settings {
         read(.muteWhileRecording, &muteWhileRecording)
         read(.boostQuietSpeech, &boostQuietSpeech)
         read(.typingFallback, &typingFallback)
+        read(.keepOnClipboard, &keepOnClipboard)
         read(.showStats, &showStats)
         read(.scriptHookPath, &scriptHookPath)
         read(.micDeviceUID, &micDeviceUID)

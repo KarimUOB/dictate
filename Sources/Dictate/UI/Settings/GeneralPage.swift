@@ -45,6 +45,9 @@ struct GeneralPage: View {
             }
             CardSection("Pasting") {
                 ToggleRow(symbol: "keyboard", title: "Type the text when an app ignores paste", isOn: $store.settings.typingFallback)
+                ToggleRow(symbol: "doc.on.clipboard", title: "Keep each dictation on the clipboard",
+                          detail: "If the text misses the text box, press ⌘V to paste it. Replaces what you had copied.",
+                          isOn: $store.settings.keepOnClipboard)
             }
             CardSection("System") {
                 CardRow(symbol: "power", title: "Open Dictate at login",
