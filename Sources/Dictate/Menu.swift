@@ -22,9 +22,18 @@ extension App {
         }
     }
 
-    /// The icon's click: opens the panel, or closes it. A double-click is `copyLatest`, from the event monitor
+    /// The icon's click: opens the panel, or closes it. Two clicks within the double-click time copy the
+    /// latest dictation instead (timed here: the popover can eat the second click's clickCount).
     @objc func togglePanel() {
-        guard let b = statusItem.button, NSApp.currentEvent?.clickCount ?? 1 < 2 else { return }
+        guard let b = statusItem.button else { return }
+        let now = Date()
+        log("icon click \(NSApp.currentEvent?.clickCount ?? 0)")
+        if now.timeIntervalSince(lastIconClick) < NSEvent.doubleClickInterval {
+            lastIconClick = .distantPast
+            copyLatest()
+            return
+        }
+        lastIconClick = now
         panel.toggle(self, from: b)
     }
 

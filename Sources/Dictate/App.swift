@@ -88,6 +88,7 @@ struct Job {
     var dictWatch: Any?
     var snipWatch: Any?
     var cleanupWatch: Any?
+    var lastIconClick = Date.distantPast
     let network = NWPathMonitor()
     var online: Bool { panel.online }
     var boostWatch: Any?
@@ -138,12 +139,6 @@ struct Job {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.target = self
         statusItem.button?.action = #selector(togglePanel)
-        // The double-click, seen before the popover can swallow its second click.
-        NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] e in
-            guard let self, e.clickCount == 2, e.window != nil, e.window == self.statusItem.button?.window else { return e }
-            self.copyLatest()
-            return nil
-        }
         updateIcon()
         recorder.onLevel = { [weak self] l in self?.pill.level(l) }
         pill.onCancel = { [weak self] in self?.cancelShown() }
