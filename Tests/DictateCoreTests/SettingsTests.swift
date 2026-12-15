@@ -192,3 +192,12 @@ import Testing
         #expect(s.onboardingDone == true)
     }
 }
+
+@Suite struct SuggestedRulesTests {
+    @Test func freshUserGetsStylesOnlyForInstalledApps() {
+        let s = Settings.starting(.fresh, oldCleanup: nil, oldAutoSend: nil, t3Port: 3773,
+                                  installed: { ["com.apple.mail", "com.tinyspeck.slackmacgap"].contains($0) })
+        #expect(s.appRules.map(\.style) == [.email, .formal])
+        #expect(Settings.starting(.returning, oldCleanup: nil, oldAutoSend: nil, t3Port: 3773, installed: { _ in true }).appRules.isEmpty)
+    }
+}

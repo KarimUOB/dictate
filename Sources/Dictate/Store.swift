@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import DictateCore
 import Foundation
@@ -42,7 +43,8 @@ import Foundation
                 || fm.fileExists(atPath: appSupport.appendingPathComponent("settings.json.bad").path),
             historyExists: fm.fileExists(atPath: appSupport.appendingPathComponent("history.json").path))
         settings = .starting(start, oldCleanup: ud.object(forKey: "cleanup") as? Bool,
-                             oldAutoSend: ud.object(forKey: "autoSend") as? Bool, t3Port: Self.t3Port())
+                             oldAutoSend: ud.object(forKey: "autoSend") as? Bool, t3Port: Self.t3Port(),
+                             installed: { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil })
         log("settings rebuilt (\(start))")
         if keptAside { save() } // else the unreadable original stays as it is
     }

@@ -166,11 +166,28 @@ public extension Settings {
         return s
     }
 
+    /// A new user's app styles, for the apps they have: mail apps write emails, work chat writes formally.
+    /// Personal chat and social apps are left out (Standard), so nobody's texts come out stiff.
+    static let suggestedStyles: [(bundleID: String, name: String, style: Style)] = [
+        ("com.apple.mail", "Mail", .email), ("com.microsoft.Outlook", "Outlook", .email),
+        ("com.readdle.smartemail-Mac", "Spark", .email), ("com.superhuman.electron", "Superhuman", .email),
+        ("com.tinyspeck.slackmacgap", "Slack", .formal), ("com.microsoft.teams2", "Microsoft Teams", .formal),
+    ]
+
+    static func suggestedRules(installed: (String) -> Bool) -> [AppRule] {
+        suggestedStyles.filter { installed($0.bundleID) }
+            .map { AppRule(bundleID: $0.bundleID, name: $0.name, autoSend: false, style: $0.style) }
+    }
+
     /// The settings a missing or unreadable settings.json is rebuilt from (see `SettingsStart`). The old
     /// values are the pre-v1 app's UserDefaults, used only for `.migrate`.
-    static func starting(_ start: SettingsStart, oldCleanup: Bool?, oldAutoSend: Bool?, t3Port: Int) -> Settings {
+    static func starting(_ start: SettingsStart, oldCleanup: Bool?, oldAutoSend: Bool?, t3Port: Int,
+                         installed: (String) -> Bool = { _ in false }) -> Settings {
         switch start {
-        case .fresh: return Settings()
+        case .fresh:
+            var s = Settings()
+            s.appRules = suggestedRules(installed: installed)
+            return s
         case .migrate: return migrated(existingUser: true, oldCleanup: oldCleanup, oldAutoSend: oldAutoSend, t3Port: t3Port)
         case .returning:
             var s = Settings()
