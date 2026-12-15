@@ -12,7 +12,9 @@ public struct FieldSnapshot: Equatable, Sendable {
 public enum TypingFallback {
     /// Terminals where Cmd+V works but the text on screen doesn't show a paste reliably.
     public static let knownGoodTerminals: Set<String> = ["com.apple.Terminal", "com.googlecode.iterm2",
-                                                         "dev.warp.Warp-Stable", "com.mitchellh.ghostty"]
+                                                         "dev.warp.Warp-Stable", "com.mitchellh.ghostty",
+                                                         // Mail apps: the compose body takes the paste but doesn't report it, so typing doubled it
+                                                         "com.apple.mail", "com.microsoft.Outlook"]
 
     /// Watch this paste, and type if it doesn't take? Never with Enter: a duplicate followed by
     /// auto-send is a sent message. Never in the known terminals.

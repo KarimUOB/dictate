@@ -7,7 +7,7 @@ public enum Engine: String, Codable, CaseIterable, Sendable { case parakeet, app
 public enum ArabicModel: String, Codable, CaseIterable, Sendable { case apple, cohere }
 public enum Provider: String, Codable, CaseIterable, Sendable { case claude, codex }
 public enum Effort: String, Codable, CaseIterable, Sendable { case low, medium, high }
-public enum Style: String, Codable, CaseIterable, Sendable { case standard, casual, formal, code }
+public enum Style: String, Codable, CaseIterable, Sendable { case standard, casual, formal, email, code }
 /// `auto` = the notch if the screen has one, else the top.
 public enum PillPosition: String, Codable, CaseIterable, Sendable { case auto, top, bottom }
 public enum Action: String, Codable, CaseIterable, Sendable { case dictate, dictateArabic, edit, translate, pasteLast }
