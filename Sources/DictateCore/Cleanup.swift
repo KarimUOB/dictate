@@ -214,7 +214,7 @@ public func userMessage(_ i: CleanupInput) -> String {
     switch i.style {
     case .standard: break
     case .casual: m += "\n<style>casual: a chat message; light punctuation, no full stop after a single sentence</style>"
-    case .formal: m += "\n<style>formal: an email or document; complete sentences and full punctuation</style>"
+    case .formal: m += "\n<style>formal: a professional message (e.g. to a manager or client on Slack); polished wording, complete sentences and full punctuation, but no email layout: no greeting or sign-off lines that weren't spoken</style>"
     case .email: m += "\n<style>email: this overrides KEEP and FORMAT. Write it as a ready-to-send email body: the greeting (e.g. \"Good morning, Ashley,\") on its own line, a blank line, the body in short professional paragraphs separated by blank lines, a blank line, then the closing (e.g. \"Thank you,\" or \"Best regards,\") on its own line. Make the tone polished and professional and tighten the wording, but keep every point and fact. No subject line, and never invent names, a signature or details that weren't spoken.</style>"
     case .code: m += "\n<style>code: a terminal or code editor; keep commands, file names and identifiers exactly as spoken, and add no punctuation that wasn't spoken</style>"
     }
