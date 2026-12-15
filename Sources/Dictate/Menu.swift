@@ -27,6 +27,7 @@ extension App {
     @objc func togglePanel() {
         guard let b = statusItem.button else { return }
         if panel.isShown { pendingOpen?.cancel(); panel.toggle(self, from: b); return } // closing: no wait
+        if panel.justClosed && pendingOpen == nil { return } // this click already closed it
         if let pending = pendingOpen, !pending.isCancelled { // second click inside the wait: a double-click
             pending.cancel(); pendingOpen = nil
             copyLatest()

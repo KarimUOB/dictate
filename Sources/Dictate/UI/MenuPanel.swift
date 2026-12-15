@@ -32,6 +32,8 @@ import SwiftUI
     }
 
     var isShown: Bool { popover.isShown }
+    /// The popover closed on this click's mouse-down (a click on the icon while it was open).
+    var justClosed: Bool { Date().timeIntervalSince(closedAt) < 0.3 }
 
     func toggle(_ app: App, from button: NSStatusBarButton) {
         if popover.isShown { close(); return }
