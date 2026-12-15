@@ -33,10 +33,10 @@ extension App {
             copyLatest()
             return
         }
-        // ponytail: the panel waits out the double-click time (capped at 0.25 s) so a second click can still copy
+        // ponytail: the panel waits out the double-click time (capped at 0.2 s) so a second click can still copy
         let open = DispatchWorkItem { [weak self] in guard let self else { return }; self.pendingOpen = nil; self.panel.toggle(self, from: b) }
         pendingOpen = open
-        DispatchQueue.main.asyncAfter(deadline: .now() + min(NSEvent.doubleClickInterval, 0.25), execute: open)
+        DispatchQueue.main.asyncAfter(deadline: .now() + min(NSEvent.doubleClickInterval, 0.2), execute: open)
     }
 
     /// The icon's double-click: copies the latest dictation, with a tick and a sound.
