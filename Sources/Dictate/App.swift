@@ -88,7 +88,7 @@ struct Job {
     var dictWatch: Any?
     var snipWatch: Any?
     var cleanupWatch: Any?
-    var lastIconClick = Date.distantPast
+    var pendingOpen: DispatchWorkItem? // a click's panel, waiting to see if a second click makes it a double-click
     let network = NWPathMonitor()
     var online: Bool { panel.online }
     var boostWatch: Any?
