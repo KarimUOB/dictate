@@ -10,8 +10,8 @@ import Foundation
     private let url = appSupport.appendingPathComponent("settings.json")
     @Published var settings: DictateCore.Settings { didSet { save() } }
 
-    /// UserDefaults flag: v1 has written (or read) settings.json on this Mac, so a missing one is never
-    /// rebuilt from the pre-v1 app's UserDefaults.
+    /// UserDefaults flag: Dictate has written (or read) settings.json on this Mac, so a missing one is
+    /// rebuilt without the setup window.
     private static let v1Flag = "settingsV1Created"
 
     private init() {
@@ -34,32 +34,18 @@ import Foundation
                 log("settings.json unreadable and can't be moved aside (\(errorKind(error))); not overwriting it")
             }
         }
-        // The pre-v1 app's UserDefaults are carried over only on its first v1 run; a v1 user whose
-        // settings.json was deleted or unreadable gets the defaults (cleanup off) without the setup window.
-        let ud = UserDefaults.standard
+        // A v1 user whose settings.json was deleted or unreadable gets the defaults without the setup window.
         let start = SettingsStart.decide(
-            preV1Defaults: ["cleanup", "autoSend", "useT3Transcription"].contains { ud.object(forKey: $0) != nil },
-            v1Ran: ud.bool(forKey: Self.v1Flag) || hadFile
+            v1Ran: UserDefaults.standard.bool(forKey: Self.v1Flag) || hadFile
                 || fm.fileExists(atPath: appSupport.appendingPathComponent("settings.json.bad").path),
             historyExists: fm.fileExists(atPath: appSupport.appendingPathComponent("history.json").path))
-        settings = .starting(start, oldCleanup: ud.object(forKey: "cleanup") as? Bool,
-                             oldAutoSend: ud.object(forKey: "autoSend") as? Bool, t3Port: Self.t3Port(),
-                             installed: { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil })
+        settings = .starting(start, installed: { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil })
         log("settings rebuilt (\(start))")
         if keptAside { save() } // else the unreadable original stays as it is
     }
 
     private static func markV1() {
         if !UserDefaults.standard.bool(forKey: v1Flag) { UserDefaults.standard.set(true, forKey: v1Flag) }
-    }
-
-    /// T3 Code's local server port, for migrating its web address: server-runtime.json, or 3773.
-    private static func t3Port() -> Int {
-        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".t3/userdata/server-runtime.json")
-        if let d = try? Data(contentsOf: url),
-           let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
-           let p = j["port"] as? Int { return p }
-        return 3773
     }
 
     func export(to dest: URL) throws { try write(to: dest) }

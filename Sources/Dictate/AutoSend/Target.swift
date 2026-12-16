@@ -30,12 +30,14 @@ extension App {
     /// If it has quit, or won't come to the front, the text goes to the clipboard instead (with a beep in
     /// that case): never into whatever app is in front. Returns once this paste has restored the
     /// clipboard, so the next paste can't overlap it.
-    @MainActor func paste(_ text: String, into t: Target) async {
+    /// False when the text was only left on the clipboard (a notice says so).
+    @MainActor @discardableResult func paste(_ text: String, into t: Target) async -> Bool {
         panel.close(handBack: false) // never into the panel: `t` comes to the front below
         guard let app = NSRunningApplication(processIdentifier: t.pid), !app.isTerminated else {
             Paster.copy(text)
             log("target gone")
-            return
+            noticeCopied(openAccessibility: false)
+            return false
         }
         if !app.isActive {
             app.activate()
@@ -44,10 +46,13 @@ extension App {
                 Paster.copy(text)
                 Sounds.beep()
                 log("target not brought to front; copied")
-                return
+                noticeCopied(openAccessibility: false)
+                return false
             }
         }
-        await Paster.paste(text, enter: pressEnterAfterPaste(t), typingFallback: Store.shared.settings.typingFallback)
+        let pasted = await Paster.paste(text, enter: pressEnterAfterPaste(t), typingFallback: Store.shared.settings.typingFallback)
+        if !pasted { noticeCopied(openAccessibility: true) }
+        return pasted
     }
 
     /// Enter after pasting, only if the dictation's app is in front: the paste goes to whatever app is

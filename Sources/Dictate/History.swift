@@ -1,4 +1,5 @@
 import Combine
+import DictateCore
 import Foundation
 
 // MARK: - History
@@ -28,7 +29,8 @@ extension Item {
     }
 }
 
-final class History: ObservableObject {
+/// The last `maxHistory` items. With "Save my dictations" off they live in memory only, for this run of the app.
+@MainActor final class History: ObservableObject {
     private let url = appSupport.appendingPathComponent("history.json")
     @Published private(set) var items: [Item] = []
     init() {
@@ -39,6 +41,7 @@ final class History: ObservableObject {
         if items.count > maxHistory { items.removeLast(items.count - maxHistory) }
         save()
     }
-    func clear() { items = []; save() }
-    private func save() { if let d = try? JSONEncoder().encode(items) { try? d.write(to: url, options: .atomic) } }
+    /// Also empties history.json, whether or not saving is on.
+    func clear() { items = []; try? FileManager.default.removeItem(at: url); save() }
+    private func save() { if Store.shared.settings.saveHistory, let d = try? JSONEncoder().encode(items) { try? d.write(to: url, options: .atomic) } }
 }

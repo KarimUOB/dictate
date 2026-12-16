@@ -11,6 +11,7 @@ struct HistoryPage: View {
     @State private var cleaning: Set<Date> = [] // items being re-cleaned
     @State private var failed: Set<Date> = []   // items whose last re-clean failed
     @State private var confirmClear = false
+    @State private var confirmOff = false // saving was just turned off: delete what is saved?
 
     private var shown: [Item] {
         let q = query.trimmingCharacters(in: .whitespaces)
@@ -48,6 +49,16 @@ struct HistoryPage: View {
                 }
             }
             CardSection {
+                ToggleRow(symbol: "internaldrive", title: "Save my dictations",
+                          detail: "Keeps the last 100 in a file on this Mac. Off, they are only remembered until Dictate quits.",
+                          isOn: Binding(get: { store.settings.saveHistory },
+                                        set: { store.settings.saveHistory = $0; if !$0 { confirmOff = true } }))
+                    .confirmationDialog("Also delete the history already saved on this Mac?", isPresented: $confirmOff) {
+                        Button("Delete Saved History", role: .destructive) { history.clear() }
+                        Button("Keep It", role: .cancel) {}
+                    } message: {
+                        Text("New dictations are no longer saved.")
+                    }
                 ToggleRow(symbol: "chart.bar", title: "Show stats", isOn: $store.settings.showStats)
                 HStack {
                     Spacer()

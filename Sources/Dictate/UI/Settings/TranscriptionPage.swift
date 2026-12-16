@@ -6,6 +6,7 @@ struct TranscriptionPage: View {
     @ObservedObject var setup: SetupStatus
     @ObservedObject var store = Store.shared
     @State private var onDisk: [DictationModel: Int64] = [:] // downloaded models and their size; read on appear
+    @State private var kept = (count: 0, bytes: Int64(0)) // kept recordings
 
     /// The dictation models Settings offers: the picker's name, then the row's note. The Parakeet ids are
     /// `ParakeetEngine.models`.
@@ -96,9 +97,17 @@ struct TranscriptionPage: View {
                 ToggleRow(symbol: "record.circle", title: "Keep recordings for testing",
                           detail: "Saves each recording in Application Support/Dictate/recordings, for comparing engines.",
                           isOn: $store.settings.keepRecordingsForAB)
+                if kept.count > 0 {
+                    CardRow(symbol: "waveform.circle", title: "Kept recordings",
+                            detail: "\(kept.count) recording\(kept.count == 1 ? "" : "s"), "
+                                + ByteCountFormatter.string(fromByteCount: kept.bytes, countStyle: .file)) {
+                        Button("Delete recordings", role: .destructive, action: deleteRecordings)
+                    }
+                }
             }
         }
         .onAppear(perform: readDisk)
+        .onChange(of: store.settings.keepRecordingsForAB) { readDisk() }
         .onChange(of: setup.parakeet) { readDisk() }
         .onChange(of: setup.cohere) { readDisk() }
     }
@@ -142,6 +151,16 @@ struct TranscriptionPage: View {
             }
         }
         onDisk = sizes
+        kept = DataFolder.recordings(in: Self.recordings)
+    }
+
+    private static let recordings = appSupport.appendingPathComponent("recordings", isDirectory: true)
+
+    private func deleteRecordings() {
+        do { try FileManager.default.removeItem(at: Self.recordings); log("deleted kept recordings") } catch {
+            log("delete recordings failed: \(errorKind(error))")
+        }
+        readDisk()
     }
 
     private func delete(_ m: DictationModel) {

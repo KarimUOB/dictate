@@ -9,8 +9,10 @@ enum Paster {
     /// managers leave it out, and puts the user's clipboard back 0.5 s later unless something was copied
     /// since. `typingFallback` (never with `enter`): if neither the focused text field's text nor its
     /// selection changes within 0.3 s, the app ignored the paste, so the text is typed instead. Returns
-    /// once the clipboard is restored, so the next paste can't overlap it.
-    @MainActor static func paste(_ text: String, enter: Bool, typingFallback: Bool) async {
+    /// once the clipboard is restored, so the next paste can't overlap it. Without Accessibility the key
+    /// can't be sent: the text is only copied (and stays on the clipboard) and the result is false.
+    @MainActor @discardableResult static func paste(_ text: String, enter: Bool, typingFallback: Bool) async -> Bool {
+        guard AXIsProcessTrusted() else { copy(text); log("paste: no accessibility, copied"); return false }
         let pb = NSPasteboard.general
         let saved = pb.pasteboardItems?.map { item -> [NSPasteboard.PasteboardType: Data] in
             var m: [NSPasteboard.PasteboardType: Data] = [:]
@@ -40,8 +42,8 @@ enum Paster {
             key(36) // Return
         }
         try? await Task.sleep(until: restoreAt)
-        guard ClipboardPolicy.shouldRestore(changeCountAfterOurWrite: ours, current: pb.changeCount) else { return }
-        if Store.shared.settings.keepOnClipboard { copy(text); return } // a normal copy: clipboard managers keep it
+        guard ClipboardPolicy.shouldRestore(changeCountAfterOurWrite: ours, current: pb.changeCount) else { return true }
+        if Store.shared.settings.keepOnClipboard { copy(text); return true } // a normal copy: clipboard managers keep it
         pb.clearContents()
         let items = saved.map { m -> NSPasteboardItem in
             let it = NSPasteboardItem()
@@ -49,6 +51,7 @@ enum Paster {
             return it
         }
         if !items.isEmpty { pb.writeObjects(items) }
+        return true
     }
 
     /// An ordinary copy: the history menu, or a dictation whose app has quit.

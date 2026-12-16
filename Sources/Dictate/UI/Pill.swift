@@ -11,11 +11,12 @@ import SwiftUI
 // changes spring; with Reduce Motion they fade and the dots follow the voice without bouncing. When the
 // dictation is done the pill shrinks away.
 // Clicks go through the panel except on the X (shown while the mouse is over the pill) and, while a dictation
-// is cleaning, its label.
+// is cleaning, its label. A message (a short line for 2.5 s: what went wrong, and what to do) takes the
+// pill's place; with an action, a click on it runs that.
 
 /// What the pill shows. Set by `Pill`, on the main thread.
 @MainActor final class PillModel: ObservableObject {
-    enum State { case idle, listening, transcribing, cleaning }
+    enum State { case idle, listening, transcribing, cleaning, message }
     enum Placement: Hashable { case top, bottom }
 
     @Published var state = State.idle
@@ -33,6 +34,7 @@ import SwiftUI
     // What the X and the label do, for VoiceOver (mouse clicks go through `Pill.click`). Set by `Pill`.
     var cancel: () -> Void = {}
     var skip: () -> Void = {}
+    var messageAction: (() -> Void)? // what a click on the message does (state .message), if anything
 
     // Hit areas in the canvas (top-left origin), reported by the view; not published (no redraw).
     var xRect = CGRect.null
@@ -90,6 +92,8 @@ final class IslandPanel: NSPanel {
     private var shownID: UUID?
     private var started: Date? // the shown dictation's recording start
     private var hideToken = 0  // a newer show or hide cancels a pending hide's orderOut
+    private var messageToken = 0 // a newer message or dictation cancels a message's timer
+    private var messageActive = false // a message is on show: `hide` waits for its timer
 
     init() {
         host = NSHostingView(rootView: IslandView(model: model))
@@ -166,6 +170,7 @@ final class IslandPanel: NSPanel {
     func show(_ job: Job?) {
         guard let job else { hide(); return }
         hideToken += 1
+        messageToken += 1; messageActive = false; model.messageAction = nil
         if job.id != shownID {
             shownID = job.id
             started = job.stage == .recording ? Date() : nil
@@ -183,6 +188,11 @@ final class IslandPanel: NSPanel {
         model.label = Self.label(job)
         model.skippable = job.stage == .cleaning && job.kind == .dictate
         updateCard()
+        present()
+    }
+
+    /// Shows the panel (it grows in) and starts the 30 Hz timer.
+    private func present() {
         if !panel.isVisible {
             place()
             model.presented = false
@@ -218,6 +228,28 @@ final class IslandPanel: NSPanel {
         }
     }
 
+    /// A short line in the pill's place for 2.5 s, then it shrinks away. `action`: what a click on it does.
+    /// VoiceOver reads it out. Fixed words only, never dictated text.
+    func say(_ text: String, action: (() -> Void)? = nil) {
+        hideToken += 1; messageToken += 1
+        let token = messageToken
+        shownID = nil; started = nil
+        messageActive = true
+        let m = model
+        m.live = false; m.expanded = false; m.liveText = ""; m.skippable = false
+        m.messageAction = action
+        m.label = text; m.state = .message
+        present()
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+            guard let self, self.messageToken == token else { return }
+            self.messageActive = false
+            m.messageAction = nil
+            self.hide()
+        }
+    }
+
     /// The voice levels the dots follow while listening; they rest after.
     func level(_ l: Float) {
         guard model.state == .listening else { return }
@@ -242,6 +274,7 @@ final class IslandPanel: NSPanel {
 
     /// Shrinks the pill away, then orders the panel out.
     private func hide() {
+        guard !messageActive else { return } // a message hides itself
         shownID = nil
         started = nil
         guard panel.isVisible else { return }
@@ -279,17 +312,23 @@ final class IslandPanel: NSPanel {
             model.hovered = over
             if !over { model.xRect = .null }
         }
-        let takes = over && (hitsX(p) || hitsLabel(p))
+        let takes = over && (hitsX(p) || hitsLabel(p) || hitsMessage(p))
         if panel.ignoresMouseEvents == takes { panel.ignoresMouseEvents = !takes }
     }
 
     private func click(_ windowPoint: NSPoint) {
         let p = canvasPoint(windowPoint)
         guard model.presented else { return }
-        if model.hovered && hitsX(p) { onCancel?() } else if hitsLabel(p) { onSkip?() }
+        if model.hovered && hitsX(p) { onCancel?() } else if hitsLabel(p) { onSkip?() } else if hitsMessage(p) {
+            let action = model.messageAction
+            messageToken += 1; messageActive = false; model.messageAction = nil
+            hide()
+            action?()
+        }
     }
 
-    private func hitsX(_ p: CGPoint) -> Bool { model.xRect.insetBy(dx: -4, dy: -4).contains(p) }
+    private func hitsX(_ p: CGPoint) -> Bool { model.state != .message && model.xRect.insetBy(dx: -4, dy: -4).contains(p) }
+    private func hitsMessage(_ p: CGPoint) -> Bool { model.state == .message && model.messageAction != nil && model.labelRect.contains(p) }
     private func hitsLabel(_ p: CGPoint) -> Bool { model.skippable && model.labelRect.contains(p) }
 
     /// Window coordinates (bottom-left origin) to the canvas's (top-left).
@@ -349,16 +388,18 @@ struct IslandView: View {
         HStack(spacing: 10) {
             if model.state == .cleaning {
                 labelView
+            } else if model.state == .message {
+                messageView
             } else {
                 Dots(levels: model.levels, state: model.state, reduceMotion: reduceMotion)
                     .accessibilityElement()
                     .accessibilityLabel(model.label)
             }
             if model.expanded { Spacer(minLength: 8) }
-            if model.hovered { closeButton }
+            if model.hovered && model.state != .message { closeButton }
         }
         .padding(.horizontal, 14)
-        .frame(height: 32)
+        .frame(minHeight: 32)
     }
 
     private var labelView: some View {
@@ -376,6 +417,22 @@ struct IslandView: View {
         .onDisappear { model.labelRect = .null }
         .accessibilityAddTraits(model.skippable ? .isButton : [])
         .accessibilityAction { model.skip() }
+    }
+
+    /// A message: up to two lines; a click on it runs its action, if it has one.
+    private var messageView: some View {
+        Text(model.label)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(Color.white.opacity(0.92))
+            .lineLimit(2)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: 300, alignment: .leading)
+            .padding(.vertical, 6)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { model.labelRect = $0 }
+            .onDisappear { model.labelRect = .null }
+            .accessibilityAddTraits(model.messageAction != nil ? .isButton : [])
+            .accessibilityAction { model.messageAction?() }
     }
 
     private var closeButton: some View {

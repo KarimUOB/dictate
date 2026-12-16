@@ -61,6 +61,7 @@ struct Job {
     var duration: Double? // the recording's length in seconds, once it has stopped
     var live: LiveWords? // its live words (Parakeet dictations, while VAD is loaded)
     var liveText = ""   // the live words so far, for the pill
+    var notice: String? // shown in the pill after its paste (clean-up failed: pasted as spoken)
 }
 
 @MainActor final class App: NSObject, NSApplicationDelegate {
@@ -129,12 +130,8 @@ struct Job {
         }
         network.start(queue: .global(qos: .utility))
         try? FileManager.default.createDirectory(at: appSupport, withIntermediateDirectories: true)
-        _ = Store.shared // load settings.json, or migrate on first run
+        _ = Store.shared // load settings.json
         AudioMute.onLaunch() // unmute if Dictate died while recording
-        // Drop the old transcription server's token from the Keychain (a no-op once it is gone).
-        DispatchQueue.global(qos: .utility).async {
-            SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "dictate-t3-token"] as CFDictionary)
-        }
         installMainMenu()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.target = self
@@ -228,6 +225,7 @@ struct Job {
                 if !cohere.isPreparing { prepareCohere(retry: false) }
             } else if s.arabicEnabled && !arabicEngine.isPreparing { prepareArabic(retry: false) }
             Sounds.beep()
+            say(downloadNotice(for: .arabic) ?? "Arabic isn't ready yet")
             return
         }
         do {
@@ -251,6 +249,7 @@ struct Job {
             log("record start failed: \(errorKind(error))")
             AudioMute.restore()
             Sounds.beep()
+            if micDenied { sayMicDenied() } else { say("Couldn't start recording") }
         }
     }
 
@@ -333,7 +332,13 @@ struct Job {
         guard Double(samples.count) > 16000 * PressTracker.minRecording else { log("too short, ignored"); settle(job.id, nil); return }
         // Exact zeros: the mic is off (a closed MacBook lid keeps its mic listed but silent). Say so in the panel.
         panel.micSilent = !samples.contains { $0 != 0 }
-        if panel.micSilent { log("mic gave pure silence"); Sounds.beep(); settle(job.id, nil); return }
+        if panel.micSilent { // a denied microphone also gives exact zeros: say which it is
+            log(micDenied ? "mic permission not granted" : "mic gave pure silence")
+            Sounds.beep()
+            settle(job.id, nil)
+            if micDenied { sayMicDenied() } else { say("No sound from the microphone") }
+            return
+        }
         let s = Store.shared.settings
         if s.keepRecordingsForAB { saveRecordingForAB(samples, arabic: job.arabic) } // as recorded, not boosted
         let audio = s.boostQuietSpeech ? AudioMath.normalize(samples) : samples
@@ -348,6 +353,7 @@ struct Job {
             Sounds.beep()
             self.jobs[i].task?.cancel()
             self.settle(job.id, nil) // a late transcript finds the job gone and is ignored
+            self.say("Couldn't transcribe that")
         }
     }
 
@@ -372,28 +378,35 @@ struct Job {
             log("transcribe failed (\(used.name)): \(errorKind(error))")
             Sounds.beep()
             settle(id, nil)
+            say(downloadNotice(for: used) ?? "Couldn't transcribe that")
             return
         }
         guard let i = jobIndex(id) else { return } // cancelled
         jobs[i].raw = raw
-        guard !raw.isEmpty else { settle(id, nil); return }
+        guard !raw.isEmpty else { settle(id, nil); say("Didn't catch that"); return }
         switch jobs[i].kind {
         case .dictate: break
         case .edit(let selected):
             jobs[i].stage = .cleaning
-            if let edited = await runOnce(id, .edit, Prompts.edit, editMessage(selected: selected, instruction: raw)) {
-                settle(id, withEdges(of: selected, edited))
-            } else if jobIndex(id) != nil {
+            switch await runOnce(id, .edit, Prompts.edit, editMessage(selected: selected, instruction: raw)) {
+            case .success(let edited): settle(id, withEdges(of: selected, edited))
+            case .failure(let error):
+                guard jobIndex(id) != nil else { return } // cancelled or skipped meanwhile
                 Sounds.beep() // the selection stays as it was: the instruction is never pasted over it
                 settle(id, nil)
+                say(AIReason.notice("Couldn't edit that", aiReason(error)))
             }
             return
         case .translate:
             if jobs[i].skipCleanup { settle(id, expanded(raw), raw: true); return }
             jobs[i].stage = .cleaning
             let message = userMessage(CleanupInput(transcript: raw, style: .standard, context: nil))
-            let translated = await runOnce(id, .translate, Prompts.translate(Store.shared.settings.translateLanguage), message)
-            settle(id, translated ?? expanded(raw), raw: translated == nil) // failed: the speech as it was said
+            switch await runOnce(id, .translate, Prompts.translate(Store.shared.settings.translateLanguage), message) {
+            case .success(let translated): settle(id, translated)
+            case .failure(let error): // the speech as it was said
+                if let i = jobIndex(id) { jobs[i].notice = AIReason.notice("Couldn't translate that", aiReason(error)) }
+                settle(id, expanded(raw), raw: true)
+            }
             return
         }
         if let snip = Snippets.shared.exactMatch(raw) { settle(id, snip); return }
@@ -420,6 +433,9 @@ struct Job {
             guard jobIndex(id) != nil else { return } // skipped or cancelled: settled already, not a failure
             log(String(format: "cleanup (%@) failed: %@ after %.1fs", s.provider.rawValue,
                        WarmCLI.kind(error), Date().timeIntervalSince(started)))
+            if (error as? WarmCLI.Failure) != .cancelled {
+                jobs[jobIndex(id)!].notice = AIReason.notice("Clean-up failed", aiReason(error), tail: ": pasted as spoken")
+            }
             settle(id, expanded(raw), raw: true)
         }
     }
@@ -433,20 +449,20 @@ struct Job {
         return try await WarmCLI.runCold(p, cliConfig(p, systemPrompt: system), message: message)
     }
 
-    /// One edit or translate run of the chosen provider, whether or not cleanup is on. nil when it
-    /// failed (logged) or the dictation was cancelled or skipped meanwhile.
-    @MainActor private func runOnce(_ id: UUID, _ action: Action, _ system: String, _ message: String) async -> String? {
+    /// One edit or translate run of the chosen provider, whether or not cleanup is on. A failure is
+    /// logged (unless the dictation was cancelled or skipped meanwhile, when the caller sees `jobIndex` nil).
+    @MainActor private func runOnce(_ id: UUID, _ action: Action, _ system: String, _ message: String) async -> Result<String, Error> {
         let p = Store.shared.settings.provider, started = Date()
         do {
             let text = try await runAI(p, system: system, message: message)
             log(String(format: "%@ (%@) %.2fs, %d chars", action.rawValue, p.rawValue, Date().timeIntervalSince(started), text.count))
-            return text
+            return .success(text)
         } catch {
             if jobIndex(id) != nil {
                 log(String(format: "%@ (%@) failed: %@ after %.1fs", action.rawValue, p.rawValue,
                            WarmCLI.kind(error), Date().timeIntervalSince(started)))
             }
-            return nil
+            return .failure(error)
         }
     }
 
@@ -480,7 +496,7 @@ struct Job {
                 await previous?.value
                 self.history.add(Item(text: text, raw: job.raw ?? text, date: Date(), kind: job.kind.historyKind,
                                       duration: job.duration))
-                await self.paste(text, into: job.target)
+                if await self.paste(text, into: job.target), let notice = job.notice { self.say(notice) }
             }
         }
     }
@@ -512,6 +528,7 @@ struct Job {
         guard Store.shared.settings.providerProblem == nil else {
             log("\(action.rawValue): \(provider.rawValue) not ready")
             Sounds.beep()
+            say("Set up AI in Settings first") { [weak self] in self?.openSettings(page: .cleanup) }
             return
         }
         guard action == .edit else { startRecording(arabic: arabicToggleOn, kind: .translate, heldBy: heldBy); return }
@@ -520,12 +537,14 @@ struct Job {
             guard let selected = await AXContext.selectedText(pid: pid) else {
                 log("edit: no selected text")
                 Sounds.beep()
+                self.say("Select some text first")
                 return
             }
             // The edit replaces the selection in the app it came from: that app must still be in front.
             guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
                 log("edit: front app changed")
                 Sounds.beep()
+                self.say("Couldn't edit that")
                 return
             }
             if let t = heldBy, self.releasedHolds.contains(t) { log("edit: released before recording"); return }
@@ -541,9 +560,9 @@ struct Job {
         let previous = pasting
         pasting = Task { @MainActor in
             await previous?.value
-            guard let text = self.history.items.first?.text else { Sounds.beep(); return }
+            guard let text = self.history.items.first?.text else { Sounds.beep(); self.say("Nothing to paste yet"); return }
             await self.closePanelBeforePaste()
-            await Paster.paste(text, enter: false, typingFallback: Store.shared.settings.typingFallback)
+            self.noticeIfCopied(await Paster.paste(text, enter: false, typingFallback: Store.shared.settings.typingFallback))
         }
     }
 
@@ -597,9 +616,11 @@ struct Job {
             guard NSWorkspace.shared.frontmostApplication?.processIdentifier != me else {
                 log("paste from history: no other app in front")
                 Sounds.beep()
+                self.noticeCopied(openAccessibility: false)
+                Paster.copy(text)
                 return
             }
-            await Paster.paste(text, enter: false, typingFallback: Store.shared.settings.typingFallback)
+            self.noticeIfCopied(await Paster.paste(text, enter: false, typingFallback: Store.shared.settings.typingFallback))
         }
     }
 
@@ -610,19 +631,22 @@ struct Job {
             return "Works ✓"
         } catch {
             log("test (\(p.rawValue)) failed: \(WarmCLI.kind(error))")
-            let tool = p == .claude ? "Claude Code" : "Codex"
-            switch error as? WarmCLI.Failure {
-            case .httpStatus(401), .httpStatus(403): return "Key rejected"
-            case .httpStatus(404): return "Model not found"
-            case .httpStatus(429), .httpStatus(402): return "Too many requests or out of credit"
-            case .unreachable:
-                return "Can't reach the server" + ([.ollama, .lmstudio].contains(Store.shared.settings.apiService) ? ". Is it running?" : "")
-            case .timedOut: return "Timed out"
-            case .notInstalled: return "\(tool) isn't installed"
-            case .cliError(let k?) where k.contains("status 401") || k.contains("status 403"): return "Not signed in to \(tool)"
-            case let f?: return "Failed (\(f.kind))"
-            case nil: return "Failed (\(errorKind(error)))"
-            }
+            if let reason = aiReason(error, provider: p) { return reason.testWords }
+            return "Failed (\((error as? WarmCLI.Failure)?.kind ?? errorKind(error)))"
+        }
+    }
+
+    /// Why `error` (from `runAI` through `provider`) happened, in plain words, or nil when none fits.
+    func aiReason(_ error: Error, provider: Provider? = nil) -> AIReason? {
+        let provider = provider ?? Store.shared.settings.provider
+        let tool = provider == .claude ? "Claude Code" : "Codex"
+        switch error as? WarmCLI.Failure {
+        case .httpStatus(let code): return .http(code)
+        case .unreachable: return .unreachable(local: [.ollama, .lmstudio].contains(Store.shared.settings.apiService))
+        case .timedOut: return .timedOut
+        case .notInstalled: return .notInstalled(tool: tool)
+        case .cliError(let detail): return .cli(detail, tool: tool)
+        default: return nil
         }
     }
 
@@ -772,6 +796,41 @@ struct Job {
             }
         }
     }
+
+    /// "Speech model still downloading (42%)" when `engine`'s model is still being set up and not ready.
+    func downloadNotice(for engine: EngineChoice) -> String? {
+        let s = Store.shared.settings
+        let phase: SetupPhase, ready: Bool
+        switch engine {
+        case .arabic: phase = setup.arabicPhase(s.arabicModel); ready = arabicReady
+        case .base(.apple): phase = setup.phase(s.engine) ?? .idle; ready = apple.isReady // Apple was the fallback for the chosen one
+        case .base(.parakeet): phase = setup.parakeet; ready = parakeet.isReady
+        case .base(.cohere): phase = setup.cohere; ready = cohere.isReady
+        case .none: return nil
+        }
+        guard !ready, case .preparing(let p) = phase else { return nil }
+        return "Speech model still downloading" + (p.map { " (\(Int($0 * 100))%)" } ?? "")
+    }
+
+    /// The microphone isn't allowed: a recording is all zeros, or can't start.
+    var micDenied: Bool { AVCaptureDevice.authorizationStatus(for: .audio) != .authorized }
+
+    func sayMicDenied() { say("Allow Dictate to use the microphone") { Pane.open(Pane.microphone) } }
+
+    /// A message in the pill (see `Pill.say`), unless a recording is under way: that shows the pill.
+    func say(_ text: String, action: (() -> Void)? = nil) {
+        guard !isRecording else { return }
+        pill.say(text, action: action)
+    }
+
+    /// A paste that couldn't be sent left the text on the clipboard.
+    func noticeCopied(openAccessibility: Bool) {
+        let text = openAccessibility ? "Copied: press ⌘V to paste. Dictate needs Accessibility to paste for you." : "Copied: press ⌘V to paste"
+        say(text, action: openAccessibility ? { Pane.open(Pane.accessibility) } : nil)
+    }
+
+    /// `pasted` is `Paster.paste`'s result: false = it only copied, for want of Accessibility.
+    func noticeIfCopied(_ pasted: Bool) { if !pasted { noticeCopied(openAccessibility: true) } }
 
     /// The engine for this dictation. Arabic: Arabic's chosen model, even when it isn't ready (it then throws,
     /// which beeps): Arabic speech never goes to an English engine. Otherwise the chosen engine if ready,

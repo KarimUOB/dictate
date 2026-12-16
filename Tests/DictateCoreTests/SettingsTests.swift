@@ -124,6 +124,7 @@ import Testing
         s.launchAtLogin = true
         s.autoInstallUpdates = true
         s.keepRecordingsForAB = true
+        s.saveHistory = false
         s.onboardingDone = true
         // Every field must differ from its default, or a key that init(from:) forgets to read goes unnoticed.
         for (a, b) in zip(Mirror(reflecting: s).children, Mirror(reflecting: Settings.defaults).children) {
@@ -142,65 +143,33 @@ import Testing
         #expect(s.translateLanguage == "French")
     }
 
-    @Test func newUserGetsDefaults() {
-        #expect(Settings.migrated(existingUser: false, oldCleanup: nil, oldAutoSend: nil, t3Port: 3773) == .defaults)
-    }
-
-    @Test func existingUserKeepsCleanupAndT3AutoSend() {
-        let s = Settings.migrated(existingUser: true, oldCleanup: nil, oldAutoSend: nil, t3Port: 3773)
-        #expect(s.cleanupEnabled == true)
-        #expect(s.appRules == [AppRule(bundleID: "com.t3tools.t3code", name: "T3 Code", autoSend: true, style: .standard)])
-        #expect(s.autoSendURLs == ["localhost:3773"])
-        #expect(s.onboardingDone == true)
-        #expect(Settings.migrated(existingUser: true, oldCleanup: true, oldAutoSend: true, t3Port: 4100).autoSendURLs == ["localhost:4100"])
-    }
-
-    @Test func preV1UserIsMigrated() {
-        #expect(SettingsStart.decide(preV1Defaults: true, v1Ran: false, historyExists: true) == .migrate)
-        #expect(SettingsStart.decide(preV1Defaults: true, v1Ran: false, historyExists: false) == .migrate)
-        let s = Settings.starting(.migrate, oldCleanup: nil, oldAutoSend: nil, t3Port: 3773)
-        #expect(s == Settings.migrated(existingUser: true, oldCleanup: nil, oldAutoSend: nil, t3Port: 3773))
-    }
-
     @Test func v1UserWhoDeletedSettingsGetsDefaultsWithoutSetup() {
-        // The pre-v1 keys are still there, but v1 wrote settings here before: nothing turns on by itself.
-        let start = SettingsStart.decide(preV1Defaults: true, v1Ran: true, historyExists: true)
+        let start = SettingsStart.decide(v1Ran: true, historyExists: true)
         #expect(start == .returning)
         var want = Settings.defaults
         want.onboardingDone = true
-        #expect(Settings.starting(start, oldCleanup: true, oldAutoSend: true, t3Port: 3773) == want)
-        #expect(SettingsStart.decide(preV1Defaults: false, v1Ran: true, historyExists: false) == .returning)
+        #expect(Settings.starting(start) == want) // nothing (cleanup, auto-send) turns on by itself
+        #expect(SettingsStart.decide(v1Ran: true, historyExists: false) == .returning)
+        // history.json alone: an earlier user.
+        #expect(SettingsStart.decide(v1Ran: false, historyExists: true) == .returning)
     }
 
     @Test func freshUserGetsDefaultsAndSetup() {
-        let start = SettingsStart.decide(preV1Defaults: false, v1Ran: false, historyExists: false)
+        let start = SettingsStart.decide(v1Ran: false, historyExists: false)
         #expect(start == .fresh)
-        #expect(Settings.starting(start, oldCleanup: nil, oldAutoSend: nil, t3Port: 3773) == .defaults)
+        #expect(Settings.starting(start) == .defaults)
     }
 
-    @Test func unreadableSettingsFileMeansV1RanHere() {
-        // settings.json.bad (or an unreadable settings.json) is passed as v1Ran: never a migration.
-        #expect(SettingsStart.decide(preV1Defaults: true, v1Ran: true, historyExists: false) == .returning)
-        #expect(SettingsStart.decide(preV1Defaults: false, v1Ran: true, historyExists: false) == .returning)
-        // history.json alone (no pre-v1 keys): an earlier user, cleanup stays off.
-        #expect(SettingsStart.decide(preV1Defaults: false, v1Ran: false, historyExists: true) == .returning)
-        #expect(Settings.starting(.returning, oldCleanup: nil, oldAutoSend: nil, t3Port: 3773).cleanupEnabled == false)
-    }
-
-    @Test func existingUserWhoTurnedThingsOff() {
-        let s = Settings.migrated(existingUser: true, oldCleanup: false, oldAutoSend: false, t3Port: 3773)
-        #expect(s.cleanupEnabled == false)
-        #expect(s.appRules.isEmpty)
-        #expect(s.autoSendURLs.isEmpty)
-        #expect(s.onboardingDone == true)
+    @Test func historySavingIsOnByDefaultAndOldFilesKeepIt() throws {
+        #expect(Settings.defaults.saveHistory)
+        #expect(try decode(#"{"sounds":false}"#).saveHistory)
     }
 }
 
 @Suite struct SuggestedRulesTests {
     @Test func freshUserGetsStylesOnlyForInstalledApps() {
-        let s = Settings.starting(.fresh, oldCleanup: nil, oldAutoSend: nil, t3Port: 3773,
-                                  installed: { ["com.apple.mail", "com.tinyspeck.slackmacgap"].contains($0) })
+        let s = Settings.starting(.fresh, installed: { ["com.apple.mail", "com.tinyspeck.slackmacgap"].contains($0) })
         #expect(s.appRules.map(\.style) == [.email, .formal])
-        #expect(Settings.starting(.returning, oldCleanup: nil, oldAutoSend: nil, t3Port: 3773, installed: { _ in true }).appRules.isEmpty)
+        #expect(Settings.starting(.returning, installed: { _ in true }).appRules.isEmpty)
     }
 }

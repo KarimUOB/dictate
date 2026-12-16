@@ -1,11 +1,14 @@
 import AppKit
 import DictateCore
+import ServiceManagement
 import SwiftUI
 
 struct AboutPage: View {
     let app: App
     @ObservedObject var store = Store.shared
     @State private var message: (text: String, isError: Bool)?
+    @State private var confirmWipe = false
+    @State private var wipeFailed = false
 
     private var version: String {
         let info = Bundle.main.infoDictionary
@@ -48,7 +51,33 @@ struct AboutPage: View {
                     Text(message.text).font(.callout).foregroundStyle(message.isError ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                 }
             }
+            CardSection("Your Data") {
+                CardRow(symbol: "trash", title: "Delete all Dictate data",
+                        detail: "Removes everything Dictate keeps on this Mac, then quits.") {
+                    Button("Delete…", role: .destructive) { confirmWipe = true }
+                }
+                if wipeFailed { Text("Couldn't delete everything. Nothing else was removed; try again.").font(.callout).foregroundStyle(.red) }
+            }
         }
+        .alert("Delete all Dictate data?", isPresented: $confirmWipe) {
+            Button("Delete Everything and Quit", role: .destructive, action: deleteAllData)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This permanently deletes your history, settings, dictionary, snippets, saved recordings, the log, "
+                + "downloaded speech models and saved API keys. Dictate then quits. This can't be undone.")
+        }
+    }
+
+    /// Files first: if one can't go, nothing else is touched. Then the keys, the app's defaults and its login item.
+    /// Quits with `exit`, not `terminate`: nothing on the way out (window closing, a pending save) can write again.
+    private func deleteAllData() {
+        AudioMute.restore() // unmute first: the quit hook won't run
+        do { try DataFolder.clear(appSupport) } catch { wipeFailed = true; return }
+        try? FileManager.default.removeItem(at: appSupport) // so a stray write (the log) can't recreate files
+        Keychain.deleteAll()
+        if let id = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersistentDomain(forName: id) }
+        try? SMAppService.mainApp.unregister()
+        exit(0)
     }
 
     private func exportSettings() {

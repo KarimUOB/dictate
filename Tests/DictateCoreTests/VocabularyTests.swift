@@ -4,11 +4,11 @@ import Testing
 
 @Suite struct VocabularyTests {
     @Test func aliasReplacedWholeWordAnyCase() {
-        #expect(Vocabulary.applyAliases("ask cashway now", [DictEntry(term: "Kejue", aliases: ["Cashway"])]) == "ask Kejue now")
+        #expect(Vocabulary.applyAliases("ask zorvick now", [DictEntry(term: "Zorvix", aliases: ["Zorvick"])]) == "ask Zorvix now")
     }
 
     @Test func aliasNotReplacedInsideWord() {
-        #expect(Vocabulary.applyAliases("cashways", [DictEntry(term: "Kejue", aliases: ["Cashway"])]) == "cashways")
+        #expect(Vocabulary.applyAliases("zorvicks", [DictEntry(term: "Zorvix", aliases: ["Zorvick"])]) == "zorvicks")
     }
 
     @Test func cleanedCapsAndDedupes() {
@@ -31,13 +31,13 @@ import Testing
     }
 
     @Test func boostTermsMirrorCleanedEntries() {
-        let entries = [DictEntry(term: "  Kejue ", aliases: ["Cashway", " ", "cashway"]),
-                       DictEntry(term: "kejue", aliases: ["Kedge way"]),
+        let entries = [DictEntry(term: "  Zorvix ", aliases: ["Zorvick", " ", "zorvick"]),
+                       DictEntry(term: "zorvix", aliases: ["Zor vicks"]),
                        DictEntry(term: "", aliases: ["orphan"]),
                        DictEntry(term: "Xcode", aliases: [])]
         let boost = Vocabulary.boostTerms(entries)
-        #expect(boost.map(\.text) == ["Kejue", "Xcode"])
-        #expect(boost.map(\.aliases) == [["Cashway"], []])
+        #expect(boost.map(\.text) == ["Zorvix", "Xcode"])
+        #expect(boost.map(\.aliases) == [["Zorvick"], []])
         let cleaned = Vocabulary.cleaned(entries)
         #expect(boost.map(\.text) == cleaned.map(\.term))
         #expect(boost.map(\.aliases) == cleaned.map(\.aliases))
@@ -54,7 +54,7 @@ import Testing
     }
 
     @Test func entryJSONShapeUnchanged() throws {
-        let data = try JSONEncoder().encode(DictEntry(term: "Kejue", aliases: ["Cashway"]))
+        let data = try JSONEncoder().encode(DictEntry(term: "Zorvix", aliases: ["Zorvick"]))
         let obj = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(Set(obj.keys) == ["term", "aliases"])
         let back = try JSONDecoder().decode([DictEntry].self, from: Data(#"[{"term":"X"}]"#.utf8))

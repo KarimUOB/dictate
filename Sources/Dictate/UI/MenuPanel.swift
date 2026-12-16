@@ -15,6 +15,7 @@ import SwiftUI
     @Published var hotkeyOn = false
     @Published var online = true
     @Published var micSilent = false // the last recording was exact zeros
+    @Published var globeConflict = false // dictating with fn while macOS gives the 🌐 key a job: checked at each open
     @Published var tab = PanelTab.home
     /// The app in front when the panel opened, while it is open; nil if that was Dictate.
     private(set) var covered: NSRunningApplication?
@@ -45,6 +46,8 @@ import SwiftUI
             popover.contentViewController = host
         }
         tab = .home // every open starts on Home
+        globeConflict = GlobeKey.conflicts(usageType: UserDefaults(suiteName: "com.apple.HIToolbox")?.object(forKey: "AppleFnUsageType") as? Int,
+                                           usesFn: Store.shared.settings.shortcuts.contains { $0.trigger == .fn })
         let front = NSWorkspace.shared.frontmostApplication
         covered = front?.processIdentifier == getpid() ? nil : front
         popover.appearance = NSApp.effectiveAppearance // the system's light or dark, not the menu bar's
@@ -258,14 +261,34 @@ private struct HomeTab: View {
                 }
             }
             if panel.micSilent {
+                let denied = app.micDenied // a denied microphone also gives pure silence: say which it is
                 Card {
                     HStack(spacing: 12) {
                         IconTile(symbol: "mic.slash.fill", tint: .orange)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Microphone gave no sound").font(.body.weight(.medium))
-                            Text("If your MacBook lid is closed its mic is off. Pick another microphone below.")
+                            Text(denied ? "Microphone access is off" : "Microphone gave no sound").font(.body.weight(.medium))
+                            Text(denied ? "Allow Dictate to use the microphone in System Settings."
+                                 : "If your MacBook lid is closed its mic is off. Pick another microphone below.")
                                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
+                        if denied {
+                            Spacer(minLength: 8)
+                            Button("Open") { Pane.open(Pane.microphone) }
+                        }
+                    }
+                }
+            }
+            if panel.globeConflict {
+                Card {
+                    HStack(spacing: 12) {
+                        IconTile(symbol: "exclamationmark.triangle.fill", tint: .orange)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("The 🌐 key also opens something in macOS").font(.body.weight(.medium))
+                            Text("Set System Settings → Keyboard → Press 🌐 key to: Do Nothing.")
+                                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 8)
+                        Button("Open") { Pane.open(Pane.keyboard) }
                     }
                 }
             }

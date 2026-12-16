@@ -47,6 +47,11 @@ enum Keychain {
     }
 }
 
+extension Keychain {
+    /// Removes every key Dictate saved.
+    static func deleteAll() { for s in APIService.allCases { set("", account: s.rawValue) } }
+}
+
 enum APIRunner {
     /// The same 20 s as the CLIs. Ephemeral: nothing cached or stored.
     private static let session: URLSession = {

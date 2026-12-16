@@ -91,10 +91,10 @@ import Testing
 
     @Test func userMessageCapsContext() {
         let nearby = String(repeating: "§", count: 5000)
-        let ctx = ContextSnapshot(appName: "Slack", selected: "Kejue", nearby: nearby)
+        let ctx = ContextSnapshot(appName: "Slack", selected: "Zorvix", nearby: nearby)
         let m = userMessage(CleanupInput(transcript: "hi", style: .standard, context: ctx))
         #expect(m.contains("<app>Slack</app>"))
-        #expect(m.contains("<selected_text>\nKejue\n</selected_text>"))
+        #expect(m.contains("<selected_text>\nZorvix\n</selected_text>"))
         #expect(m.contains("<nearby_text>"))
         #expect(m.filter { $0 == "§" }.count == contextCap)
     }

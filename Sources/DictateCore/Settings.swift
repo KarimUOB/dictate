@@ -79,6 +79,7 @@ public struct Settings: Codable, Equatable, Sendable {
     public var launchAtLogin = false
     public var autoInstallUpdates = false
     public var keepRecordingsForAB = false
+    public var saveHistory = true // the last 100 dictations are kept in history.json
     public var onboardingDone = false
 }
 
@@ -159,21 +160,8 @@ public extension Settings {
         read(.launchAtLogin, &launchAtLogin)
         read(.autoInstallUpdates, &autoInstallUpdates)
         read(.keepRecordingsForAB, &keepRecordingsForAB)
+        read(.saveHistory, &saveHistory)
         read(.onboardingDone, &onboardingDone)
-    }
-
-    /// First run with no settings.json. New users get the defaults. Existing users keep today's
-    /// behaviour (cleanup on, Enter after pasting into T3) unless they had turned it off, and skip setup.
-    static func migrated(existingUser: Bool, oldCleanup: Bool?, oldAutoSend: Bool?, t3Port: Int) -> Settings {
-        var s = Settings()
-        guard existingUser else { return s }
-        s.cleanupEnabled = oldCleanup ?? true
-        if oldAutoSend ?? true {
-            s.appRules = [AppRule(bundleID: "com.t3tools.t3code", name: "T3 Code", autoSend: true, style: .standard)]
-            s.autoSendURLs = ["localhost:\(t3Port)"]
-        }
-        s.onboardingDone = true
-        return s
     }
 
     /// A new user's app styles, for the apps they have: mail apps write emails, work chat writes formally.
@@ -189,21 +177,14 @@ public extension Settings {
             .map { AppRule(bundleID: $0.bundleID, name: $0.name, autoSend: false, style: $0.style) }
     }
 
-    /// The settings a missing or unreadable settings.json is rebuilt from (see `SettingsStart`). The old
-    /// values are the pre-v1 app's UserDefaults, used only for `.migrate`.
-    static func starting(_ start: SettingsStart, oldCleanup: Bool?, oldAutoSend: Bool?, t3Port: Int,
-                         installed: (String) -> Bool = { _ in false }) -> Settings {
+    /// The settings a missing or unreadable settings.json is rebuilt from (see `SettingsStart`).
+    static func starting(_ start: SettingsStart, installed: (String) -> Bool = { _ in false }) -> Settings {
+        var s = Settings()
         switch start {
-        case .fresh:
-            var s = Settings()
-            s.appRules = suggestedRules(installed: installed)
-            return s
-        case .migrate: return migrated(existingUser: true, oldCleanup: oldCleanup, oldAutoSend: oldAutoSend, t3Port: t3Port)
-        case .returning:
-            var s = Settings()
-            s.onboardingDone = true
-            return s
+        case .fresh: s.appRules = suggestedRules(installed: installed)
+        case .returning: s.onboardingDone = true
         }
+        return s
     }
 }
 
@@ -211,16 +192,13 @@ public extension Settings {
 public enum SettingsStart: Equatable, Sendable {
     /// No sign of Dictate on this Mac: the defaults, and the setup window.
     case fresh
-    /// The app from before settings.json, and v1 never ran here: its UserDefaults carried over (`migrated`).
-    case migrate
     /// Dictate ran here before: the defaults without the setup window. Nothing (cleanup, auto-send) turns on.
     case returning
 
-    /// `preV1Defaults`: the pre-v1 app's UserDefaults keys exist. `v1Ran`: v1 wrote settings here before
-    /// (its flag, or a settings.json or settings.json.bad on disk). `historyExists`: history.json exists.
-    public static func decide(preV1Defaults: Bool, v1Ran: Bool, historyExists: Bool) -> SettingsStart {
-        if preV1Defaults && !v1Ran { return .migrate }
-        return preV1Defaults || v1Ran || historyExists ? .returning : .fresh
+    /// `v1Ran`: Dictate wrote settings here before (its flag, or a settings.json or settings.json.bad on disk).
+    /// `historyExists`: history.json exists.
+    public static func decide(v1Ran: Bool, historyExists: Bool) -> SettingsStart {
+        v1Ran || historyExists ? .returning : .fresh
     }
 }
 
