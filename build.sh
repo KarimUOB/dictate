@@ -8,6 +8,9 @@
 #                                  Sparkle into releases/appcast.xml, then print the `gh release create` command
 #                                  and stop. With --publish it asks, then runs that command itself.
 #
+# A fork can build without editing this script: DICTATE_IDENTITY (the signing certificate's name) and
+# DICTATE_REPO (owner/name on GitHub, which also sets the update feed) override the defaults below.
+#
 # Updates: the Sparkle public EdDSA key comes from $SPARKLE_PUBLIC_KEY, else from sparkle-public-key.txt
 # (one line, git-ignored). Without it the app has no update feed (About says updates aren't configured) and
 # a release refuses to run. generate_appcast signs with the private key in the login Keychain, or with
@@ -15,8 +18,8 @@
 set -e
 cd "$(dirname "$0")"
 APP=build/Dictate.app
-IDENTITY="Dictate Local Signing"
-REPO=KarimUOB/dictate
+IDENTITY="${DICTATE_IDENTITY:-Dictate Local Signing}"
+REPO="${DICTATE_REPO:-KarimUOB/dictate}"
 FEED="https://github.com/$REPO/releases/latest/download/appcast.xml"
 SPARKLE_BIN=.build/artifacts/sparkle/Sparkle/bin
 
@@ -70,11 +73,17 @@ if [[ -n $RELEASE && -f releases/appcast.xml ]]; then
   fi
 fi
 
+if ! security find-identity -p codesigning | grep -qF "\"$IDENTITY\""; then
+  echo "no code-signing certificate named \"$IDENTITY\" in your keychain. Make a self-signed one first: README.md, \"Building from source\"." >&2; exit 1
+fi
+
 rm -rf build && mkdir -p $APP/Contents/MacOS $APP/Contents/Resources $APP/Contents/Frameworks
 swift build -c release --arch arm64 --product Dictate
 cp .build/arm64-apple-macosx/release/Dictate $APP/Contents/MacOS/Dictate
 # Sparkle comes from SwiftPM as a binary framework: copied with its symlinks.
 ditto .build/arm64-apple-macosx/release/Sparkle.framework $APP/Contents/Frameworks/Sparkle.framework
+
+cp Resources/AppIcon.icns LICENSE THIRD-PARTY-NOTICES.md $APP/Contents/Resources/
 
 UPDATES=
 if [[ -n $KEY ]]; then
@@ -89,6 +98,7 @@ cat > $APP/Contents/Info.plist <<PLIST
   <key>CFBundleIdentifier</key><string>dev.karimarafa.dictate</string>
   <key>CFBundleName</key><string>Dictate</string>
   <key>CFBundleExecutable</key><string>Dictate</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$BUILD</string>
