@@ -30,8 +30,8 @@ struct TranscriptionPage: View {
 
     var body: some View {
         CardPage {
-            CardSection("Dictation") {
-                CardRow(symbol: "waveform", title: "Model", detail: modelNote) {
+            CardSection("Dictation", footer: modelNote) { // the note is long: under the card, not squeezed beside the picker
+                CardRow(symbol: "waveform", title: "Model") {
                     Picker("Model", selection: $store.settings.dictationModel) {
                         ForEach(Self.models, id: \.model) { Text($0.name).tag($0.model) }
                     }
@@ -46,8 +46,8 @@ struct TranscriptionPage: View {
                           detail: "Helps Parakeet spell the words in your dictionary. Downloads a small extra model (about 100 MB).",
                           isOn: $store.settings.boostVocabulary)
             }
-            CardSection("Arabic") {
-                CardRow(symbol: "cpu", title: "Arabic model", detail: arabicNote) {
+            CardSection("Arabic", footer: arabicNote) {
+                CardRow(symbol: "cpu", title: "Arabic model") {
                     Picker("Arabic model", selection: $store.settings.arabicModel) {
                         Text("Apple Dictation (Saudi Arabic, built in)").tag(ArabicModel.apple)
                         Text("Cohere Nano (on this Mac, download)").tag(ArabicModel.cohere)

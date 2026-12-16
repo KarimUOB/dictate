@@ -182,7 +182,7 @@ struct PanelView: View {
         switch panel.stage {
         case nil:
             let keys = s.shortcuts.filter { $0.action == .dictate }.map { $0.trigger.title }
-            return !panel.hotkeyOn ? "Hotkey off: allow Accessibility, then click Retry"
+            return !panel.hotkeyOn ? "Shortcut off: allow Accessibility and Input Monitoring"
                 : keys.isEmpty ? "Ready (no dictate shortcut)" : "Ready (\(keys.joined(separator: " / ")))"
         case .recording: return "Recording…"
         case .transcribing: return "Transcribing…"
@@ -313,8 +313,9 @@ private struct HomeTab: View {
                 }
                 Divider()
                 CardRow(symbol: "waveform", title: engine.name, detail: engine.ready ? nil : engine.note) {
-                    StatusDot(on: engine.ready, onText: "Ready", offText: engine.state)
+                    // Not downloaded: the button says it; the row is too narrow for both.
                     if setup.phase(store.settings.engine) == .idle { Button("Download") { app.downloadDictationModel() } }
+                    else { StatusDot(on: engine.ready, onText: "Ready", offText: engine.state) }
                 }
             }
             SectionHeader("Quick settings")
@@ -383,7 +384,7 @@ private struct HomeTab: View {
             return ("Apple", app.apple.isReady, "Setting up…", "Apple's on-device transcriber")
         }
         let name = store.settings.engine == .cohere ? "Cohere" : "Parakeet"
-        let note = "Apple's transcriber is used until it is ready"
+        let note = "Using Apple's until it's ready"
         switch phase {
         case .ready: return (name, true, "Ready", note)
         case .preparing(let p?): return (name, false, "Downloading \(Int(p * 100))%", note)

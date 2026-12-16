@@ -109,9 +109,13 @@ struct OnboardingView: View {
     @FocusState private var tryFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(app: App, setup: SetupStatus) {
+    private let height: CGFloat
+
+    /// `height`: the window's; taller for a screenshot of the whole list.
+    init(app: App, setup: SetupStatus, height: CGFloat = 740) {
         self.app = app
         self.setup = setup
+        self.height = height
         _status = State(initialValue: Self.read(app)) // the real state from the first frame: no ○ → ✓ flash
     }
 
@@ -156,7 +160,7 @@ struct OnboardingView: View {
             Divider()
             footer
         }
-        .frame(width: 560, height: 740)
+        .frame(width: 560, height: height)
         .background(PanelMaterial().ignoresSafeArea())
         .animation(reduceMotion ? nil : .snappy, value: status)
         .animation(reduceMotion ? nil : .snappy, value: setup.parakeet)
@@ -341,7 +345,7 @@ struct OnboardingView: View {
             if phase == .failed {
                 Button("Retry") { app.prepareDictationModel() }
             } else if waiting, let mb = current.downloadMB {
-                Button(spaceNeeded == nil ? "Download \(mb) MB" : "Try Again") { download(mb: mb) }
+                Button(spaceNeeded == nil ? "Download" : "Try Again") { download(mb: mb) }.fixedSize() // the size is in the row's text
             } else if phase == nil && !ready {
                 ProgressView().controlSize(.small)
             }

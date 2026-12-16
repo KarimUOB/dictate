@@ -53,7 +53,7 @@ struct CleanupPage: View {
                     }
                     .labelsHidden().fixedSize()
                 }
-                ForEach(Provider.allCases.filter(\.isCLI), id: \.self) { p in
+                ForEach(Provider.allCases.filter { $0.isCLI && $0 == provider }, id: \.self) { p in // only the tool in use
                     CardRow(symbol: "terminal", title: p.rawValue, detail: found[p]) {
                         StatusDot(on: found[p] != nil, onText: "Found", offText: "Not found")
                     }
@@ -169,12 +169,22 @@ struct CleanupPage: View {
     }
 
     private var apiModelRow: some View {
-        CardRow(symbol: "cpu", title: "Model", detail: service.isAnthropic ? "Empty: \(ModelCatalog.recommendedModel(.claude))" : nil) {
+        CardRow(symbol: "cpu", title: "Model", detail: modelHelp) {
             TextField("Model", text: $store.settings.apiModel, prompt: Text("Model ID")).labelsHidden().frame(width: 180)
             if !apiChoices.isEmpty {
                 Menu("Models") { ForEach(apiChoices, id: \.self) { m in Button(m) { store.settings.apiModel = m } } }
                     .fixedSize()
             }
+        }
+    }
+
+    private var modelHelp: String {
+        if service.isAnthropic { return "Empty: \(ModelCatalog.recommendedModel(.claude))" }
+        if !apiChoices.isEmpty { return "Pick one from Models, or type its name." }
+        switch service {
+        case .ollama, .lmstudio: return "The name of a model you've downloaded in \(service == .ollama ? "Ollama" : "LM Studio"). They are listed here while it's running."
+        case .custom: return "The model's name on your server."
+        default: return "Add your key and the models are listed here."
         }
     }
 

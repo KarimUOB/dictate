@@ -36,7 +36,7 @@ import Foundation
         }
         // A v1 user whose settings.json was deleted or unreadable gets the defaults without the setup window.
         let start = SettingsStart.decide(
-            v1Ran: UserDefaults.standard.bool(forKey: Self.v1Flag) || hadFile
+            v1Ran: (ProcessInfo.processInfo.environment["DICTATE_HOME"] == nil && UserDefaults.standard.bool(forKey: Self.v1Flag)) || hadFile // a test folder starts clean
                 || fm.fileExists(atPath: appSupport.appendingPathComponent("settings.json.bad").path),
             historyExists: fm.fileExists(atPath: appSupport.appendingPathComponent("history.json").path))
         settings = .starting(start, installed: { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil })
