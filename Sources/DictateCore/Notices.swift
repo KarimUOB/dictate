@@ -2,15 +2,15 @@
 /// Built from a status code or the CLI's error text; nil when nothing plain can be said.
 public enum AIReason: Equatable, Sendable {
     case keyRejected, notSignedIn(tool: String), outOfCredit, modelNotFound, timedOut, unreachable(local: Bool)
-    case notInstalled(tool: String)
+    case notInstalled(tool: String), needsHTTPS, serverError(Int)
 
-    /// An API or CLI HTTP status: 401/403 key, 402/429 credit or rate, 404 model.
+    /// An API or CLI HTTP status: 401/403 key, 402/429 credit or rate, 404 model, anything else as its number.
     public static func http(_ status: Int) -> AIReason? {
         switch status {
         case 401, 403: return .keyRejected
         case 402, 429: return .outOfCredit
         case 404: return .modelNotFound
-        default: return nil
+        default: return (200..<300).contains(status) ? nil : .serverError(status)
         }
     }
 
@@ -30,6 +30,8 @@ public enum AIReason: Equatable, Sendable {
         case .timedOut: return "Timed out"
         case .unreachable(let local): return "Can't reach the server" + (local ? ". Is it running?" : "")
         case .notInstalled(let tool): return "\(tool) isn't installed"
+        case .needsHTTPS: return "macOS only allows http for addresses on this Mac or your network. Use https"
+        case .serverError(let code): return "The server answered with error \(code)"
         }
     }
 
@@ -43,6 +45,8 @@ public enum AIReason: Equatable, Sendable {
         case .timedOut: return "timed out"
         case .unreachable: return "can't reach the server"
         case .notInstalled: return "not installed"
+        case .needsHTTPS: return "the address needs https"
+        case .serverError(let code): return "server error \(code)"
         }
     }
 

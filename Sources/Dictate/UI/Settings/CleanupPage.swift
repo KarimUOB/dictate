@@ -14,6 +14,8 @@ struct CleanupPage: View {
     @State private var testing = false
     @State private var testResult: String?
     @FocusState private var keyFocused: Bool
+    @FocusState private var addressFocused: Bool
+    @State private var addressEntered = 0 // bumped when the address field is submitted or left
 
     private static let customTag = "\u{1}custom" // the "Custom…" row: never a model id
 
@@ -123,9 +125,16 @@ struct CleanupPage: View {
         .onChange(of: customFocused) { if !customFocused { applyCustom() } }
         .onChange(of: keyFocused) { if !keyFocused { saveKey() } }
         .onChange(of: provider) { showCustom = false; customDraft = model.wrappedValue; testResult = nil }
-        .onChange(of: service) { keyDraft = ""; keySaved = !Keychain.get(service.rawValue).isEmpty; apiModels = []; testResult = nil }
-        // The server's models: when the page opens, the service or address changes, or a key is saved.
-        .task(id: "\(provider)\(service)\(store.settings.apiBaseURL)\(keySaved)") { await fetchModels() }
+        .onChange(of: service) { old, _ in
+            // A key typed for the old service is saved under it, never the new one. Model and address belong to a service.
+            let typed = keyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !typed.isEmpty { Keychain.set(typed, account: old.rawValue) }
+            keyDraft = ""; store.settings.apiModel = ""; store.settings.apiBaseURL = ""
+            keySaved = !Keychain.get(service.rawValue).isEmpty; apiModels = []; testResult = nil
+        }
+        // The server's models: when the page opens, the service changes, an address is entered or a key is saved.
+        // Never per keystroke of an address: the key must not go to a half-typed host.
+        .task(id: "\(provider)\(service)\(addressEntered)\(keySaved)") { await fetchModels() }
     }
 
     // MARK: API key or local model
@@ -152,6 +161,9 @@ struct CleanupPage: View {
                 TextField("Server address", text: $store.settings.apiBaseURL, prompt: Text(service.defaultBaseURL.isEmpty ? "https://…/v1" : service.defaultBaseURL))
                     .labelsHidden()
                     .frame(width: 220)
+                    .focused($addressFocused)
+                    .onSubmit { addressEntered += 1 }
+                    .onChange(of: addressFocused) { if !addressFocused { addressEntered += 1 } }
             }
         }
     }
@@ -177,7 +189,6 @@ struct CleanupPage: View {
 
     private func fetchModels() async {
         guard provider == .api else { return }
-        try? await Task.sleep(for: .milliseconds(500)) // an address being typed: wait for it
         let c = APIRunner.config(store.settings)
         guard !Task.isCancelled, c.base != nil, c.problem != .key else { return }
         let list = await APIRunner.models(c)

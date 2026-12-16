@@ -26,7 +26,7 @@ enum Keychain {
         let status = SecItemCopyMatching(q as CFDictionary, &out)
         let key = (out as? Data).map { String(decoding: $0, as: UTF8.self) } ?? ""
         if status != errSecSuccess && status != errSecItemNotFound { log("keychain read: status \(status)") }
-        lock.withLock { cache[account] = key }
+        if status == errSecSuccess || status == errSecItemNotFound { lock.withLock { cache[account] = key } } // not a failed read
         return key
     }
 
@@ -53,13 +53,15 @@ extension Keychain {
 }
 
 enum APIRunner {
-    /// The same 20 s as the CLIs. Ephemeral: nothing cached or stored.
-    private static let session: URLSession = {
+    /// The same 20 s as the CLIs; 60 s for a model on this Mac, which may have to load first.
+    /// Ephemeral: nothing cached or stored.
+    private static let session = makeSession(WarmCLI.timeout), localSession = makeSession(60)
+    private static func makeSession(_ limit: TimeInterval) -> URLSession {
         let c = URLSessionConfiguration.ephemeral
-        c.timeoutIntervalForRequest = WarmCLI.timeout
-        c.timeoutIntervalForResource = WarmCLI.timeout
+        c.timeoutIntervalForRequest = limit
+        c.timeoutIntervalForResource = limit
         return URLSession(configuration: c)
-    }()
+    }
 
     /// Answers a redirect with itself: a key is never forwarded to another address.
     private final class NoRedirect: NSObject, URLSessionTaskDelegate {
@@ -86,12 +88,12 @@ enum APIRunner {
         guard c.isReady else { throw WarmCLI.Failure.notConfigured }
         guard let request = c.chatRequest(system: system, user: message, effort: effort.rawValue) else { throw WarmCLI.Failure.notConfigured }
         let task = Task { () throws -> String in
-            let (status, body) = try await send(request)
+            let (status, body) = try await send(request, local: !c.service.needsKey)
             switch c.answer(status: status, body: body) {
             case .success(let text): return text
             case .failure(.httpStatus(let code)): throw WarmCLI.Failure.httpStatus(code)
             case .failure(.refused): throw WarmCLI.Failure.refused
-            case .failure(.emptyAnswer): throw WarmCLI.Failure.emptyAnswer
+            case .failure(.emptyAnswer), .failure(.truncated): throw WarmCLI.Failure.emptyAnswer
             case .failure(.badResponse): throw WarmCLI.Failure.noAnswer(exitCode: 0)
             }
         }
@@ -102,18 +104,19 @@ enum APIRunner {
 
     /// The model ids the server lists; [] if it can't be asked or says no.
     static func models(_ c: APIConfig) async -> [String] {
-        guard let request = c.modelsRequest(), let (status, body) = try? await send(request) else { return [] }
+        guard let request = c.modelsRequest(), let (status, body) = try? await send(request, local: !c.service.needsKey) else { return [] }
         return APIConfig.models(status: status, body: body) ?? []
     }
 
-    private static func send(_ request: URLRequest) async throws -> (Int, Data) {
+    private static func send(_ request: URLRequest, local: Bool) async throws -> (Int, Data) {
         do {
-            let (data, response) = try await session.data(for: request, delegate: NoRedirect())
+            let (data, response) = try await (local ? localSession : session).data(for: request, delegate: NoRedirect())
             return ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
         } catch let e as URLError {
             switch e.code {
             case .timedOut: throw WarmCLI.Failure.timedOut
             case .cancelled: throw WarmCLI.Failure.cancelled
+            case .appTransportSecurityRequiresSecureConnection: throw WarmCLI.Failure.insecure
             default: throw WarmCLI.Failure.unreachable
             }
         }

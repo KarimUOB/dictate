@@ -37,6 +37,40 @@ extension App {
     }
 }
 
+extension App {
+    /// Starts a fresh copy of the app and quits this one (Input Monitoring only takes effect in a new process).
+    func relaunch() {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", "sleep 0.5; /usr/bin/open -n \"$0\"", Bundle.main.bundlePath]
+        do { try p.run() } catch { log("relaunch failed: \(errorKind(error))"); return }
+        NSApp.terminate(nil)
+    }
+}
+
+/// What the language row offers: the choice sets the model like Settings → Transcription does.
+private enum Language: CaseIterable {
+    case english, european, many
+
+    var model: DictationModel {
+        switch self {
+        case .english: return .parakeet("tdt-v2")
+        case .european: return .parakeet("tdt-v3")
+        case .many: return .cohere
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .english: return "English"
+        case .european: return "English and other European languages"
+        case .many: return "Arabic or many languages"
+        }
+    }
+
+    var label: String { title + (model.downloadMB.map { " (\($0) MB)" } ?? "") }
+}
+
 /// System Settings panes (setup and Settings → Permissions).
 enum Pane {
     static let microphone = "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
@@ -70,6 +104,8 @@ struct OnboardingView: View {
     @State private var tryText = ""
     @State private var testing = false
     @State private var testResult: String?
+    @State private var stuckFor = 0 // seconds both permissions have been on with no shortcut working
+    @State private var spaceNeeded: Int64? // the last Download found less free space than this
     @FocusState private var tryFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -88,6 +124,8 @@ struct OnboardingView: View {
         var installed: [Provider] = [] // the cleanup CLIs found
         var appleReady = false
         var hotkey = false // the event tap is installed: shortcuts work
+        /// Both permissions are on but the shortcut tap isn't: Input Monitoring only works in a new process.
+        var needsRestart: Bool { accessibility && inputMonitoring && !hotkey }
     }
 
     var body: some View {
@@ -95,15 +133,18 @@ struct OnboardingView: View {
             header
             ScrollView {
                 VStack(spacing: 22) {
+                    CardSection("Speech") {
+                        model
+                        cleanup
+                    }
                     CardSection("Permissions") {
                         microphone
                         accessibility
                         inputMonitoring
-                        if usesFn { fnKey }
                     }
-                    CardSection("Speech") {
-                        model
-                        cleanup
+                    CardSection("Shortcut") {
+                        shortcut
+                        if usesFn { fnKey }
                     }
                     VStack(alignment: .leading, spacing: 8) {
                         SectionHeader("Your first dictation")
@@ -131,6 +172,7 @@ struct OnboardingView: View {
     private func poll() {
         let s = Self.read(app)
         if s != status { status = s }
+        stuckFor = s.needsRestart ? stuckFor + 1 : 0
     }
 
     /// Also what Settings → Permissions shows.
@@ -160,6 +202,9 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Welcome to Dictate").font(.title2.weight(.semibold))
                 Text("Speak, and your words appear in the app you're using. Set these up once; each row ticks itself when it's done.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Dictate has no Dock icon. It lives in the menu bar at the top of the screen, as a letter D with a small waveform inside.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -208,8 +253,31 @@ struct OnboardingView: View {
     private var inputMonitoring: some View {
         Step("keyboard", "Input Monitoring", status.inputMonitoring ? .done : .todo) {
             Text("So Dictate can hear its shortcut." + (status.inputMonitoring ? "" : " Turn on Dictate in the list."))
+            if !status.inputMonitoring {
+                Text("macOS will ask to quit and reopen Dictate. That's normal: setup continues where you left off.")
+            }
         } control: {
-            if !status.inputMonitoring { Button("Open System Settings") { Pane.openInputMonitoring() } }
+            if !status.inputMonitoring {
+                Button("Open System Settings") { Pane.openInputMonitoring() }
+            } else if stuckFor >= 5 {
+                Button("Restart Dictate") { app.relaunch() }
+            }
+        }
+    }
+
+    private var dictation: ShortcutBinding? { store.settings.shortcuts.first { $0.action == .dictate } }
+
+    private var shortcut: some View {
+        Step("command", "Dictation Shortcut", dictation == nil ? .todo : .done) {
+            Text("Hold or tap it to dictate. No fn key on your keyboard? Record another shortcut, or click a mouse side button.")
+        } control: {
+            ShortcutRecorder(trigger: Binding(get: { dictation?.trigger }, set: { t in
+                guard let t else { return }
+                let list = store.settings.shortcuts
+                // The same rule as Settings → Shortcuts: one action per trigger.
+                store.settings.shortcuts = dictation.map { list.setting(t, of: $0) }
+                    ?? list.filter { $0.trigger != t } + [.init(trigger: t, action: .dictate, mode: .both)]
+            }))
         }
     }
 
@@ -223,38 +291,73 @@ struct OnboardingView: View {
 
     // MARK: Transcription and cleanup
 
-    @ViewBuilder private var model: some View {
-        if let phase = setup.phase(store.settings.engine) {
-            let name = store.settings.engine == .cohere ? "Cohere" : "Parakeet"
-            Step("waveform", "Speech Model", phase == .ready ? .done : .todo) {
-                VStack(alignment: .leading, spacing: 6) {
-                    switch phase {
-                    case .ready: Text("\(name) is ready. It runs on this Mac.")
-                    case .failed: Text("\(name) couldn't be downloaded.")
-                    case .preparing(let p?):
-                        Text("Downloading \(name), which runs on this Mac.")
-                        HStack(spacing: 8) { ProgressView(value: p); Text("\(Int(p * 100))%").monospacedDigit() }
-                    case .preparing(nil), .idle:
+    /// Language, then that language's speech model: nothing downloads until Download is pressed.
+    private var model: some View {
+        let current = store.settings.dictationModel
+        let choice = Language.allCases.first { $0.model == current }
+        let phase = setup.phase(store.settings.engine)
+        let waiting = phase == .idle && app.awaitingApproval
+        let ready = phase.map { $0 == .ready } ?? status.appleReady
+        let name = store.settings.engine == .cohere ? "Cohere" : "Parakeet"
+        return Step("waveform", "What do you dictate in?", ready ? .done : .todo) {
+            VStack(alignment: .leading, spacing: 6) {
+                Picker("Language", selection: Binding(get: { choice }, set: { c in
+                    guard let c, c.model != current else { return }
+                    var s = store.settings
+                    s.dictationModel = c.model
+                    s.modelApproved = false // each choice asks before it downloads
+                    store.settings = s
+                    spaceNeeded = nil
+                })) {
+                    ForEach(Language.allCases, id: \.self) { Text($0.label).tag(Optional($0)) }
+                    if choice == nil { Text("Apple's transcriber").tag(Language?.none) }
+                }
+                .labelsHidden().fixedSize()
+                switch phase {
+                case nil: Text(ready ? "Apple's transcriber is ready. It runs on this Mac." : "Setting up Apple's transcriber.")
+                case .ready: Text("\(name) is ready. It runs on this Mac.")
+                case .failed: Text("\(name) couldn't be downloaded.")
+                case .preparing(let p?):
+                    Text("Downloading \(name), which runs on this Mac.")
+                    HStack(spacing: 8) { ProgressView(value: p); Text("\(Int(p * 100))%").monospacedDigit() }
+                case .preparing(nil): Text("Setting up \(name), which runs on this Mac."); ProgressView().progressViewStyle(.linear)
+                case .idle:
+                    if waiting {
+                        Text("Not downloaded yet. \(current.sizeText ?? ""), once; it runs on this Mac.")
+                    } else {
                         Text("Setting up \(name), which runs on this Mac.")
                         ProgressView().progressViewStyle(.linear)
                     }
-                    if phase != .ready {
-                        Button("Use Apple's transcriber instead") { store.settings.engine = .apple }.buttonStyle(.link).foregroundStyle(.tint)
-                    }
                 }
-            } control: {
-                if phase == .failed { Button("Retry") { app.prepareDictationModel() } }
+                if let spaceNeeded {
+                    Text("Not enough free space: this needs about \(ByteCountFormatter.string(fromByteCount: spaceNeeded, countStyle: .file))")
+                        .foregroundStyle(.red)
+                }
+                if phase != nil && !ready {
+                    Button("Use Apple's transcriber instead") { store.settings.engine = .apple }.buttonStyle(.link).foregroundStyle(.tint)
+                }
             }
-        } else {
-            Step("waveform", "Speech Model", status.appleReady ? .done : .todo) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(status.appleReady ? "Apple's transcriber is ready." : "Setting up Apple's transcriber.")
-                    Button("Use Parakeet instead") { store.settings.engine = .parakeet }.buttonStyle(.link).foregroundStyle(.tint)
-                }
-            } control: {
-                if !status.appleReady { ProgressView().controlSize(.small) }
+        } control: {
+            if phase == .failed {
+                Button("Retry") { app.prepareDictationModel() }
+            } else if waiting, let mb = current.downloadMB {
+                Button(spaceNeeded == nil ? "Download \(mb) MB" : "Try Again") { download(mb: mb) }
+            } else if phase == nil && !ready {
+                ProgressView().controlSize(.small)
             }
         }
+    }
+
+    /// Starts the download unless the disk is short of its size plus 1 GB.
+    private func download(mb: Int) {
+        let free = try? appSupport.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+            .volumeAvailableCapacityForImportantUsage
+        if let free, !DiskSpace.enough(available: free, mb: mb) {
+            spaceNeeded = DiskSpace.needed(mb: mb)
+            return
+        }
+        spaceNeeded = nil
+        app.downloadDictationModel()
     }
 
     /// What cleanup can use: the API when it is chosen and ready, else the installed CLI (the chosen one, else the other).

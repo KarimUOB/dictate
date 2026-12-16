@@ -93,6 +93,7 @@ final class IslandPanel: NSPanel {
     private var started: Date? // the shown dictation's recording start
     private var hideToken = 0  // a newer show or hide cancels a pending hide's orderOut
     private var messageToken = 0 // a newer message or dictation cancels a message's timer
+    var current: () -> Job? = { nil } // the newest dictation in progress (set by App)
     private var messageActive = false // a message is on show: `hide` waits for its timer
 
     init() {
@@ -246,7 +247,7 @@ final class IslandPanel: NSPanel {
             guard let self, self.messageToken == token else { return }
             self.messageActive = false
             m.messageAction = nil
-            self.hide()
+            self.show(self.current()) // a dictation still in progress gets its pill back; none: hides
         }
     }
 

@@ -126,6 +126,7 @@ import Testing
         s.keepRecordingsForAB = true
         s.saveHistory = false
         s.onboardingDone = true
+        s.modelApproved = false
         // Every field must differ from its default, or a key that init(from:) forgets to read goes unnoticed.
         for (a, b) in zip(Mirror(reflecting: s).children, Mirror(reflecting: Settings.defaults).children) {
             #expect(String(describing: a.value) != String(describing: b.value), "set \(a.label ?? "?") above")
@@ -157,7 +158,25 @@ import Testing
     @Test func freshUserGetsDefaultsAndSetup() {
         let start = SettingsStart.decide(v1Ran: false, historyExists: false)
         #expect(start == .fresh)
-        #expect(Settings.starting(start) == .defaults)
+        var want = Settings.defaults
+        want.modelApproved = false // the speech model waits for the Download button
+        #expect(Settings.starting(start) == want)
+    }
+
+    @Test func newInstallsGetFnOnlyAndOldFilesKeepTheirShortcuts() throws {
+        #expect(Settings.defaults.shortcuts == [.init(trigger: .fn, action: .dictate, mode: .both)])
+        let old = try decode(#"{"shortcuts":[{"trigger":{"fn":{}},"action":"dictate","mode":"both"},"#
+            + #"{"trigger":{"mouse":{"button":3}},"action":"dictate","mode":"both"}],"onboardingDone":true}"#)
+        #expect(old.shortcuts.count == 2)
+        #expect(old.modelApproved) // an existing file never waits for a download button
+    }
+
+    @Test func settingATriggerReplacesTheOneAlreadyOnIt() {
+        let a = ShortcutBinding(trigger: .fn, action: .dictate, mode: .both)
+        let b = ShortcutBinding(trigger: .mouse(button: 3), action: .edit, mode: .tap)
+        let list = [a, b].setting(.mouse(button: 3), of: a)
+        #expect(list == [.init(trigger: .mouse(button: 3), action: .dictate, mode: .both)])
+        #expect([a, b].setting(.key(code: 96, modifiers: 0), of: a).map(\.trigger) == [.key(code: 96, modifiers: 0), .mouse(button: 3)])
     }
 
     @Test func historySavingIsOnByDefaultAndOldFilesKeepIt() throws {

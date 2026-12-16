@@ -124,6 +124,7 @@ struct Job {
     }
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        if runningFromWrongPlace() { NSApp.terminate(nil); return }
         network.pathUpdateHandler = { [weak self] path in
             let up = path.status == .satisfied
             DispatchQueue.main.async { self?.panel.online = up }
@@ -132,6 +133,7 @@ struct Job {
         try? FileManager.default.createDirectory(at: appSupport, withIntermediateDirectories: true)
         _ = Store.shared // load settings.json
         AudioMute.onLaunch() // unmute if Dictate died while recording
+        pill.current = { [weak self] in self?.jobs.last }
         installMainMenu()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.target = self
@@ -204,6 +206,20 @@ struct Job {
     }
 
     func applicationWillTerminate(_ n: Notification) { AudioMute.restore() }
+
+    /// Launched from a translocated path, Downloads or the Desktop: updates and launch at login break there.
+    /// Shows the alert and returns true when the user chose Quit.
+    func runningFromWrongPlace() -> Bool {
+        guard InstallLocation.isTemporary(bundlePath: Bundle.main.bundlePath, home: NSHomeDirectory()) else { return false }
+        log("running from a temporary place")
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Move Dictate to your Applications folder"
+        alert.informativeText = "Drag Dictate into Applications, then open it from there. It can't update itself or start at login from here."
+        alert.addButton(withTitle: "Quit")
+        alert.addButton(withTitle: "Continue Anyway")
+        return alert.runModal() == .alertFirstButtonReturn
+    }
 
     // MARK: Flow
 
@@ -644,6 +660,7 @@ struct Job {
         case .httpStatus(let code): return .http(code)
         case .unreachable: return .unreachable(local: [.ollama, .lmstudio].contains(Store.shared.settings.apiService))
         case .timedOut: return .timedOut
+        case .insecure: return .needsHTTPS
         case .notInstalled: return .notInstalled(tool: tool)
         case .cliError(let detail): return .cli(detail, tool: tool)
         default: return nil
@@ -664,9 +681,28 @@ struct Job {
     func prepareEngines() {
         prepareWithRetry("apple") { [apple] in try await apple.prepare() }
         let s = Store.shared.settings
-        if s.engine == .parakeet { prepareParakeet() }
+        if s.engine == .parakeet && !awaitingApproval { prepareParakeet() }
         if s.arabicEnabled && s.arabicModel == .apple { prepareArabic() }
         updateCohere()
+    }
+
+    /// A fresh install's dictation model isn't downloaded until the setup window's Download button (or
+    /// Settings') approves it: true while that is pending. Never for Apple's, a model already on disk,
+    /// or an existing install (`modelApproved` is true in every file written before it existed).
+    var awaitingApproval: Bool {
+        let s = Store.shared.settings
+        guard !s.modelApproved else { return false }
+        switch s.dictationModel {
+        case .apple: return false
+        case .parakeet(let id): return !(ParakeetEngine.folder(id).map { FileManager.default.fileExists(atPath: $0.path) } ?? false)
+        case .cohere: return !FileManager.default.fileExists(atPath: CohereEngine.folder.path)
+        }
+    }
+
+    /// The Download buttons and Retry: approves the chosen dictation model and sets it up.
+    func downloadDictationModel() {
+        Store.shared.settings.modelApproved = true
+        prepareDictationModel()
     }
 
     /// The engine or Parakeet model changed: a new model gets a new engine (the old one's setup stops), and
@@ -678,7 +714,7 @@ struct Job {
             stopParakeetSetup()
             parakeet = ParakeetEngine(model: s.parakeetModel)
         }
-        if s.engine == .parakeet { prepareParakeet() } else { stopParakeetSetup() }
+        if s.engine == .parakeet && !awaitingApproval { prepareParakeet() } else { stopParakeetSetup() }
         updateCohere()
     }
 
@@ -735,7 +771,7 @@ struct Job {
     /// stops its setup. A loaded model stays loaded.
     func updateCohere() {
         let s = Store.shared.settings
-        if s.engine == .cohere || (s.arabicEnabled && s.arabicModel == .cohere) {
+        if (s.engine == .cohere && !awaitingApproval) || (s.arabicEnabled && s.arabicModel == .cohere) {
             if !cohere.isPreparing { prepareCohere() }
             return
         }

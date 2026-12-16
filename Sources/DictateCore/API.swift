@@ -62,7 +62,8 @@ public struct APIConfig: Equatable, Sendable {
 
     /// The address without a trailing slash; nil if it isn't a http(s) address with a host.
     public var base: URL? {
-        var t = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A typed address only counts where its field is shown: a key never goes to another service's address.
+        var t = service.showsAddress ? baseURL.trimmingCharacters(in: .whitespacesAndNewlines) : ""
         if t.isEmpty { t = service.defaultBaseURL }
         while t.hasSuffix("/") { t.removeLast() }
         guard let u = URL(string: t), ["http", "https"].contains(u.scheme?.lowercased()), u.host?.isEmpty == false else { return nil }
@@ -123,10 +124,13 @@ public struct APIConfig: Equatable, Sendable {
         let text: String?
         if service.isAnthropic {
             if j["stop_reason"] as? String == "refusal" { return .failure(.refused) }
+            if j["stop_reason"] as? String == "max_tokens" { return .failure(.truncated) }
             let blocks = (j["content"] as? [[String: Any]] ?? []).filter { $0["type"] as? String == "text" }
             text = blocks.compactMap { $0["text"] as? String }.joined()
         } else {
-            let message = (j["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any]
+            let choice = (j["choices"] as? [[String: Any]])?.first
+            if choice?["finish_reason"] as? String == "length" { return .failure(.truncated) } // half an answer is worse than none
+            let message = choice?["message"] as? [String: Any]
             text = message?["content"] as? String
         }
         guard let t = AnswerText.clean(text, stripThinking: true) else { return .failure(.emptyAnswer) }
@@ -143,16 +147,16 @@ public struct APIConfig: Equatable, Sendable {
 }
 
 public enum APIFailure: Error, Equatable, Sendable {
-    case httpStatus(Int), refused, emptyAnswer, badResponse
+    case httpStatus(Int), refused, truncated, emptyAnswer, badResponse
 }
 
 /// What every provider's answer goes through.
 public enum AnswerText {
-    /// Without `<transcript>` tags (and `<think>…</think>` blocks, which local reasoning models write when
+    /// Without `<transcript>` tags (and `<think>…</think>` blocks, closed or not, which local reasoning models write when
     /// `stripThinking`), trimmed; nil if nothing is left.
     public static func clean(_ text: String?, stripThinking: Bool = false) -> String? {
         var t = text ?? ""
-        if stripThinking { t = t.replacingOccurrences(of: "(?s)<think>.*?</think>", with: "", options: .regularExpression) }
+        if stripThinking { t = t.replacingOccurrences(of: "(?s)<think>.*?(</think>|$)", with: "", options: .regularExpression) }
         t = t.replacingOccurrences(of: "<transcript>", with: "").replacingOccurrences(of: "</transcript>", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return t.isEmpty ? nil : t

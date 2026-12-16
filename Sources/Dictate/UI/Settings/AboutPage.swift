@@ -8,7 +8,6 @@ struct AboutPage: View {
     @ObservedObject var store = Store.shared
     @State private var message: (text: String, isError: Bool)?
     @State private var confirmWipe = false
-    @State private var wipeFailed = false
 
     private var version: String {
         let info = Bundle.main.infoDictionary
@@ -56,7 +55,6 @@ struct AboutPage: View {
                         detail: "Removes everything Dictate keeps on this Mac, then quits.") {
                     Button("Delete…", role: .destructive) { confirmWipe = true }
                 }
-                if wipeFailed { Text("Couldn't delete everything. Nothing else was removed; try again.").font(.callout).foregroundStyle(.red) }
             }
         }
         .alert("Delete all Dictate data?", isPresented: $confirmWipe) {
@@ -68,15 +66,22 @@ struct AboutPage: View {
         }
     }
 
-    /// Files first: if one can't go, nothing else is touched. Then the keys, the app's defaults and its login item.
+    /// The files, the keys, the app's defaults and its login item. A file that can't go (in use) is shown in Finder.
     /// Quits with `exit`, not `terminate`: nothing on the way out (window closing, a pending save) can write again.
     private func deleteAllData() {
         AudioMute.restore() // unmute first: the quit hook won't run
-        do { try DataFolder.clear(appSupport) } catch { wipeFailed = true; return }
-        try? FileManager.default.removeItem(at: appSupport) // so a stray write (the log) can't recreate files
+        let left = (try? DataFolder.clear(appSupport)) == nil
+        if !left { try? FileManager.default.removeItem(at: appSupport) } // so a stray write (the log) can't recreate files
         Keychain.deleteAll()
         if let id = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersistentDomain(forName: id) }
         try? SMAppService.mainApp.unregister()
+        if left {
+            let a = NSAlert()
+            a.messageText = "Some files couldn't be deleted"
+            a.informativeText = "Everything else is gone. Dictate will show the folder in Finder: move what is left to the Trash."
+            a.runModal()
+            NSWorkspace.shared.activateFileViewerSelecting([appSupport])
+        }
         exit(0)
     }
 

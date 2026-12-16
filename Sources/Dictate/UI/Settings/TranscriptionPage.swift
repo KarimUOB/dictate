@@ -10,18 +10,20 @@ struct TranscriptionPage: View {
 
     /// The dictation models Settings offers: the picker's name, then the row's note. The Parakeet ids are
     /// `ParakeetEngine.models`.
+    private static func size(_ m: DictationModel) -> String { m.sizeText ?? "" }
+
     private static let models: [(model: DictationModel, name: String, note: String)] = [
         (.apple, "Apple (built in)", "Apple's on-device transcriber, in your Mac's language. Nothing to download."),
         (.parakeet("tdt-v2"), "Parakeet v2, English (Recommended)",
-         "Best for English. If you only speak English, use this one. About 450 MB, downloads once. The fastest, "
+         "Best for English. If you only speak English, use this one. \(size(.parakeet("tdt-v2"))), downloads once. The fastest, "
             + "shows your words while you speak, and learns the words in your dictionary."),
         (.parakeet("tdt-v3"), "Parakeet v3, European languages",
-         "25 European languages, not Arabic. About 460 MB, downloads once. Shows your words while you speak."),
+         "25 European languages, not Arabic. \(size(.parakeet("tdt-v3"))), downloads once. Shows your words while you speak."),
         (.parakeet("unified-en"), "Parakeet Unified, English",
-         "English. About 600 MB, downloads once. Shows your words while you speak."),
+         "English. \(size(.parakeet("unified-en"))), downloads once. Shows your words while you speak."),
         (.cohere, "Cohere Nano, 14 languages",
          "Cohere Transcribe 2.0 Nano: English, Arabic, French, German, Spanish, Italian, Portuguese, Dutch, Polish, "
-            + "Greek, Chinese, Japanese, Korean and Vietnamese; it tells which you speak. About 590 MB, downloads once. "
+            + "Greek, Chinese, Japanese, Korean and Vietnamese; it tells which you speak. \(size(.cohere)), downloads once. "
             + "Pick it if you speak more than English. For English only, Parakeet v2 is better: your words appear "
             + "when you stop, not while you speak, and it doesn't use your dictionary."),
     ]
@@ -36,7 +38,7 @@ struct TranscriptionPage: View {
                     .labelsHidden().fixedSize()
                 }
                 if let phase = setup.phase(store.settings.engine) {
-                    SetupRow(symbol: "arrow.down.circle", title: "Status", phase: phase) { app.prepareDictationModel() }
+                    SetupRow(symbol: "arrow.down.circle", title: "Status", phase: phase) { app.downloadDictationModel() }
                 }
             }
             CardSection("Dictionary Boosting") {
@@ -123,7 +125,7 @@ struct TranscriptionPage: View {
         }
         return store.settings.engine == .cohere
             ? "Cohere Transcribe 2.0 Nano, your dictation model too: one download for both."
-            : "Cohere Transcribe 2.0 Nano runs on this Mac. About 590 MB, downloads once."
+            : "Cohere Transcribe 2.0 Nano runs on this Mac. \(Self.size(.cohere)), downloads once."
     }
 
     /// The model dictation or Arabic uses: never deleted.

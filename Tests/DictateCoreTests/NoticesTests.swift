@@ -8,7 +8,7 @@ import Testing
         #expect(AIReason.http(402) == .outOfCredit)
         #expect(AIReason.http(429) == .outOfCredit)
         #expect(AIReason.http(404) == .modelNotFound)
-        #expect(AIReason.http(500) == nil)
+        #expect(AIReason.http(500) == .serverError(500))
     }
 
     @Test func cliAuthError() {

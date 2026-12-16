@@ -314,6 +314,7 @@ private struct HomeTab: View {
                 Divider()
                 CardRow(symbol: "waveform", title: engine.name, detail: engine.ready ? nil : engine.note) {
                     StatusDot(on: engine.ready, onText: "Ready", offText: engine.state)
+                    if setup.phase(store.settings.engine) == .idle { Button("Download") { app.downloadDictationModel() } }
                 }
             }
             SectionHeader("Quick settings")

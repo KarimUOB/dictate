@@ -335,7 +335,7 @@ struct SetupRow: View {
     var body: some View {
         CardRow(symbol: symbol, title: title) {
             switch phase {
-            case .idle: Text("Not set up").foregroundStyle(.secondary)
+            case .idle: HStack { Text("Not set up").foregroundStyle(.secondary); Button("Download", action: retry) }
             case .preparing(let p?):
                 ProgressView(value: p) { EmptyView() } currentValueLabel: { Text("Downloading \(Int(p * 100))%") }
                     .frame(width: 180)

@@ -41,7 +41,7 @@ final class WarmCLI: @unchecked Sendable {
     enum Failure: Error, Equatable {
         case notConfigured, notInstalled, cannotStart, cannotWrite, timedOut, cancelled, emptyAnswer
         case cliError(String?) // the CLI reported an error; claude's error subtype or HTTP status if any
-        case httpStatus(Int), refused, unreachable // the API: its status code, a refusal, no connection
+        case httpStatus(Int), refused, unreachable, insecure // the API: its status code, a refusal, no connection, http refused by macOS
         case noAnswer(exitCode: Int32)
 
         /// For the log: never CLI output text.
@@ -59,6 +59,7 @@ final class WarmCLI: @unchecked Sendable {
             case .httpStatus(let code): return "http \(code)"
             case .refused: return "refused"
             case .unreachable: return "unreachable"
+            case .insecure: return "needs https"
             }
         }
     }

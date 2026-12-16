@@ -38,13 +38,21 @@ public struct AppRule: Codable, Equatable, Sendable {
     }
 }
 
+public extension [ShortcutBinding] {
+    /// These with `b` on trigger `t`; another shortcut already on `t` is removed (one action per trigger).
+    func setting(_ t: Trigger, of b: ShortcutBinding) -> [ShortcutBinding] {
+        var list = filter { $0.trigger != t || $0 == b }
+        if let i = list.firstIndex(of: b) { list[i].trigger = t }
+        return list
+    }
+}
+
 /// A dictation model as Settings lists it: Apple's, a Parakeet model (its `parakeetModel` id), or Cohere.
 public enum DictationModel: Hashable, Sendable { case apple, parakeet(String), cohere }
 
 /// Everything in settings.json. The defaults are the values written here.
 public struct Settings: Codable, Equatable, Sendable {
-    public var shortcuts: [ShortcutBinding] = [.init(trigger: .fn, action: .dictate, mode: .both),
-                                               .init(trigger: .mouse(button: 3), action: .dictate, mode: .both)]
+    public var shortcuts: [ShortcutBinding] = [.init(trigger: .fn, action: .dictate, mode: .both)]
     public var tapWhileProcessing = TapWhileProcessing.skipCleanup
     public var engine = Engine.parakeet
     public var parakeetModel = "tdt-v2"
@@ -81,6 +89,9 @@ public struct Settings: Codable, Equatable, Sendable {
     public var keepRecordingsForAB = false
     public var saveHistory = true // the last 100 dictations are kept in history.json
     public var onboardingDone = false
+    /// False only on a fresh install, until the user presses Download in setup: the speech model isn't
+    /// downloaded before that. True for every existing settings file (a missing key keeps this default).
+    public var modelApproved = true
 }
 
 public extension Settings {
@@ -162,6 +173,7 @@ public extension Settings {
         read(.keepRecordingsForAB, &keepRecordingsForAB)
         read(.saveHistory, &saveHistory)
         read(.onboardingDone, &onboardingDone)
+        read(.modelApproved, &modelApproved)
     }
 
     /// A new user's app styles, for the apps they have: mail apps write emails, work chat writes formally.
@@ -181,7 +193,7 @@ public extension Settings {
     static func starting(_ start: SettingsStart, installed: (String) -> Bool = { _ in false }) -> Settings {
         var s = Settings()
         switch start {
-        case .fresh: s.appRules = suggestedRules(installed: installed)
+        case .fresh: s.appRules = suggestedRules(installed: installed); s.modelApproved = false
         case .returning: s.onboardingDone = true
         }
         return s

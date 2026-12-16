@@ -67,7 +67,11 @@ import Testing
         for bad in ["", "not a url", "ftp://example.com", "http://"] {
             #expect(cfg(.custom, base: bad).chatRequest(system: "", user: "", effort: "") == nil, "\(bad)")
         }
-        #expect(cfg(.openai, base: "http://localhost:8080/v1").base?.absoluteString == "http://localhost:8080/v1") // overrides the default
+        #expect(cfg(.ollama, base: "http://localhost:8080/v1").base?.absoluteString == "http://localhost:8080/v1") // overrides the default
+        // A leftover address from another service never receives a keyed service's key.
+        for s in [APIService.openai, .anthropic, .openrouter] {
+            #expect(cfg(s, base: "http://192.168.1.5:8080/v1").base?.absoluteString == s.defaultBaseURL)
+        }
     }
 
     @Test func modelsRequest() throws {
@@ -138,7 +142,16 @@ import Testing
         #expect(cfg(.ollama, key: "").isReady) // no key needed
         #expect(cfg(.custom, base: "http://localhost:1/v1", key: "").isReady) // key optional
         #expect(cfg(.custom, base: "").problem == .address) // no default address
-        #expect(cfg(.openai, base: "garbage").problem == .address)
+        #expect(cfg(.custom, base: "garbage").problem == .address)
+    }
+
+    @Test func cutOffAnswersFail() {
+        let openai = body(#"{"choices":[{"finish_reason":"length","message":{"content":"half an ans"}}]}"#)
+        #expect(cfg(.openai).answer(status: 200, body: openai) == .failure(.truncated))
+        let claude = body(#"{"stop_reason":"max_tokens","content":[{"type":"text","text":"half an ans"}]}"#)
+        #expect(cfg(.anthropic).answer(status: 200, body: claude) == .failure(.truncated))
+        #expect(AnswerText.clean("<think>still thinking when it stopp", stripThinking: true) == nil) // never pasted as the answer
+        #expect(AnswerText.clean("<think>a</think>Hello <think>b", stripThinking: true) == "Hello")
     }
 
     @Test func serviceTable() {

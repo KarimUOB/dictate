@@ -73,9 +73,7 @@ struct ShortcutsPage: View {
 
     /// Gives `b` the trigger `t`; another shortcut on `t` is removed (one action per trigger).
     private func setTrigger(_ t: Trigger, of b: ShortcutBinding) {
-        var list = shortcuts.filter { $0.trigger != t || $0 == b }
-        if let i = list.firstIndex(of: b) { list[i].trigger = t }
-        store.settings.shortcuts = list
+        store.settings.shortcuts = shortcuts.setting(t, of: b)
     }
 }
 
