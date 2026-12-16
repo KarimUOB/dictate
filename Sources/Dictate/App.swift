@@ -302,6 +302,7 @@ struct Job {
         settle(job.id, nil)
         job.task?.cancel()
         cleaners.values.forEach { $0.cancel(jobID: job.id) } // a no-op unless it is cleaning
+        APIRunner.cancel(jobID: job.id)
         Sounds.play("Funk")
     }
 
@@ -317,6 +318,7 @@ struct Job {
             let id = jobs[i].id, task = jobs[i].task
             if let raw = jobs[i].raw { settle(id, expanded(raw), raw: true) }
             cleaners.values.forEach { $0.cancel(jobID: id) }
+            APIRunner.cancel(jobID: id)
             task?.cancel() // stops a translation's CLI
         }
     }
@@ -395,9 +397,9 @@ struct Job {
             return
         }
         if let snip = Snippets.shared.exactMatch(raw) { settle(id, snip); return }
-        // Cleanup off or skipped, or no CLI found: the transcript as it is. Short clean dictations skip the AI.
+        // Cleanup off or skipped, or the provider not ready: the transcript as it is. Short clean dictations skip the AI.
         let s = Store.shared.settings
-        guard s.cleanupEnabled, !jobs[i].skipCleanup, let cli = cleaners[s.provider], cli.isInstalled else {
+        guard s.cleanupEnabled, !jobs[i].skipCleanup, s.providerProblem == nil else {
             settle(id, expanded(raw)); return
         }
         if s.skipCleanupOffline && !online { log("offline, cleanup skipped"); settle(id, expanded(raw)); return }
@@ -408,7 +410,9 @@ struct Job {
         let started = Date()
         do {
             let context = s.useContext ? jobs[i].context : nil // nil if its read hasn't landed: no waiting
-            let cleaned = try await cli.run(userMessage(CleanupInput(transcript: raw, style: jobs[i].target.style, context: context)), jobID: id)
+            let cleaned = try await runAI(s.provider, system: cleanupPrompt(),
+                                          message: userMessage(CleanupInput(transcript: raw, style: jobs[i].target.style, context: context)),
+                                          jobID: id)
             log(String(format: "cleanup (%@) %.2fs, %d -> %d chars", s.provider.rawValue,
                        Date().timeIntervalSince(started), raw.count, cleaned.count))
             settle(id, expanded(cleaned)) // ignored if a skip got there first
@@ -420,12 +424,21 @@ struct Job {
         }
     }
 
-    /// One edit or translate run of the chosen provider's CLI, whether or not cleanup is on. nil when it
+    /// One message through `p`, whatever it is: claude's waiting process (when a `jobID` is given and the
+    /// idle one was configured with `system`), a one-off CLI process, or the API. Throws `WarmCLI.Failure`s.
+    func runAI(_ p: Provider, system: String, message: String, jobID: UUID? = nil) async throws -> String {
+        let s = Store.shared.settings
+        if p == .api { return try await APIRunner.run(APIRunner.config(s), system: system, message: message, effort: s.claudeEffort, jobID: jobID) }
+        if let jobID, let cli = cleaners[p] { return try await cli.run(message, jobID: jobID) }
+        return try await WarmCLI.runCold(p, cliConfig(p, systemPrompt: system), message: message)
+    }
+
+    /// One edit or translate run of the chosen provider, whether or not cleanup is on. nil when it
     /// failed (logged) or the dictation was cancelled or skipped meanwhile.
     @MainActor private func runOnce(_ id: UUID, _ action: Action, _ system: String, _ message: String) async -> String? {
         let p = Store.shared.settings.provider, started = Date()
         do {
-            let text = try await WarmCLI.runCold(p, cliConfig(p, systemPrompt: system), message: message)
+            let text = try await runAI(p, system: system, message: message)
             log(String(format: "%@ (%@) %.2fs, %d chars", action.rawValue, p.rawValue, Date().timeIntervalSince(started), text.count))
             return text
         } catch {
@@ -496,8 +509,8 @@ struct Job {
     func startAIAction(_ action: Action, heldBy: Trigger? = nil) {
         if isRecording { finishRecording(); return }
         let provider = Store.shared.settings.provider
-        guard WarmCLI.locate(provider.rawValue) != nil else {
-            log("\(action.rawValue): \(provider.rawValue) not found")
+        guard Store.shared.settings.providerProblem == nil else {
+            log("\(action.rawValue): \(provider.rawValue) not ready")
             Sounds.beep()
             return
         }
@@ -557,7 +570,7 @@ struct Job {
         let s = Store.shared.settings, p = s.provider, started = Date()
         let message = userMessage(CleanupInput(transcript: raw, style: .standard, context: nil))
         do {
-            let cleaned = try await WarmCLI.runCold(p, cliConfig(p, systemPrompt: cleanupPrompt()), message: message)
+            let cleaned = try await runAI(p, system: cleanupPrompt(), message: message)
             log(String(format: "reclean (%@) %.2fs, %d -> %d chars", p.rawValue, Date().timeIntervalSince(started), raw.count, cleaned.count))
             let hook = s.scriptHookPath ?? ""
             let text = hook.isEmpty ? expanded(cleaned) : await ScriptHook.run(hook, expanded(cleaned))
@@ -587,6 +600,29 @@ struct Job {
                 return
             }
             await Paster.paste(text, enter: false, typingFallback: Store.shared.settings.typingFallback)
+        }
+    }
+
+    /// One tiny cleanup with `p`, for the Test buttons: what happened, in plain words.
+    func testProvider(_ p: Provider) async -> String {
+        do {
+            _ = try await runAI(p, system: cleanupPrompt(), message: userMessage(CleanupInput(transcript: "um so this is a test", style: .standard, context: nil)))
+            return "Works ✓"
+        } catch {
+            log("test (\(p.rawValue)) failed: \(WarmCLI.kind(error))")
+            let tool = p == .claude ? "Claude Code" : "Codex"
+            switch error as? WarmCLI.Failure {
+            case .httpStatus(401), .httpStatus(403): return "Key rejected"
+            case .httpStatus(404): return "Model not found"
+            case .httpStatus(429), .httpStatus(402): return "Too many requests or out of credit"
+            case .unreachable:
+                return "Can't reach the server" + ([.ollama, .lmstudio].contains(Store.shared.settings.apiService) ? ". Is it running?" : "")
+            case .timedOut: return "Timed out"
+            case .notInstalled: return "\(tool) isn't installed"
+            case .cliError(let k?) where k.contains("status 401") || k.contains("status 403"): return "Not signed in to \(tool)"
+            case let f?: return "Failed (\(f.kind))"
+            case nil: return "Failed (\(errorKind(error)))"
+            }
         }
     }
 

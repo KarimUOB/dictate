@@ -40,13 +40,14 @@ public enum ModelCatalog {
                     ("gpt-6-luna", "GPT-6 Luna", false),
                     ("gpt-6.1-terra", "GPT-6.1 Terra", false),
                     ("gpt-6.2-sol", "GPT-6.2 Sol", false)]
+        case .api: return [] // the model comes from the server (see `APIConfig`)
         }
     }
 
     public static func recommendedEffort(_ p: Provider) -> Effort {
         switch p {
         case .claude: return .low // cleanup is a quick, well-scoped rewrite: low keeps it fast
-        case .codex: return .low // OpenAI's docs: low suits quick, well-scoped tasks
+        case .codex, .api: return .low // OpenAI's docs: low suits quick, well-scoped tasks
         }
     }
 

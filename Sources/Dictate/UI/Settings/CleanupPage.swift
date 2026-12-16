@@ -2,25 +2,44 @@ import DictateCore
 import SwiftUI
 
 struct CleanupPage: View {
+    let app: App
     @ObservedObject var store = Store.shared
     @State private var found: [Provider: String] = [:] // each CLI's path, if found
     @State private var showCustom = false
     @State private var customDraft = ""
     @FocusState private var customFocused: Bool
+    @State private var keyDraft = ""
+    @State private var keySaved = false // the service's key is in the Keychain
+    @State private var apiModels: [String] = [] // what the server lists
+    @State private var testing = false
+    @State private var testResult: String?
+    @FocusState private var keyFocused: Bool
 
     private static let customTag = "\u{1}custom" // the "Custom…" row: never a model id
 
     private var provider: Provider { store.settings.provider }
     private var model: Binding<String> { provider == .claude ? $store.settings.claudeModel : $store.settings.codexModel }
-    private var effort: Binding<Effort> { provider == .claude ? $store.settings.claudeEffort : $store.settings.codexEffort }
+    private var effort: Binding<Effort> { provider == .codex ? $store.settings.codexEffort : $store.settings.claudeEffort }
+    private var service: APIService { store.settings.apiService }
+    private var problem: String? { store.settings.providerProblem }
+    /// The API models to offer: the server's list, or Claude's own for Anthropic until it answers.
+    private var apiChoices: [String] { apiModels.isEmpty && service.isAnthropic ? ModelCatalog.models(.claude).map(\.id) : apiModels }
+    private var cleanupDetail: String {
+        if let problem { return problem }
+        switch provider {
+        case .claude, .codex: return "Your dictated text is sent to Claude or ChatGPT through your own login."
+        case .api: return [.ollama, .lmstudio].contains(service) ? "Your dictated text is sent to the model on this Mac."
+                                                                 : "Your dictated text is sent to \(service.label) with your own key."
+        }
+    }
     private var isCustom: Bool { showCustom || !ModelCatalog.models(provider).contains { $0.id == model.wrappedValue } }
 
     var body: some View {
         CardPage {
             CardSection("AI Cleanup") {
                 ToggleRow(symbol: "sparkles", title: "Clean up dictations with AI",
-                          detail: "Your dictated text is sent to Claude or ChatGPT through your own login.",
-                          isOn: $store.settings.cleanupEnabled)
+                          detail: cleanupDetail, isOn: $store.settings.cleanupEnabled)
+                    .disabled(problem != nil && !store.settings.cleanupEnabled)
                 ToggleRow(symbol: "wifi.slash", title: "Skip cleanup when offline",
                           detail: "With no internet, Dictate pastes what you said straight away instead of waiting on the AI.",
                           isOn: $store.settings.skipCleanupOffline)
@@ -32,39 +51,49 @@ struct CleanupPage: View {
                     }
                     .labelsHidden().fixedSize()
                 }
-                ForEach(Provider.allCases, id: \.self) { p in
+                ForEach(Provider.allCases.filter(\.isCLI), id: \.self) { p in
                     CardRow(symbol: "terminal", title: p.rawValue, detail: found[p]) {
                         StatusDot(on: found[p] != nil, onText: "Found", offText: "Not found")
                     }
                 }
+                if provider == .api { apiRows }
+                CardRow(symbol: "checkmark.circle", title: "Test", detail: testResult) {
+                    Button(testing ? "Testing…" : "Test", action: runTest).disabled(testing || problem != nil)
+                }
             }
             CardSection("Model") {
-                CardRow(symbol: "cpu", title: "Model") {
-                    Picker("Model", selection: Binding(get: { isCustom ? Self.customTag : model.wrappedValue }, set: pickModel)) {
-                        ForEach(ModelCatalog.models(provider), id: \.id) { m in
-                            Text(m.recommended ? "\(m.label) (Recommended)" : m.label).tag(m.id)
+                if provider == .api {
+                    apiModelRow
+                } else {
+                    CardRow(symbol: "cpu", title: "Model") {
+                        Picker("Model", selection: Binding(get: { isCustom ? Self.customTag : model.wrappedValue }, set: pickModel)) {
+                            ForEach(ModelCatalog.models(provider), id: \.id) { m in
+                                Text(m.recommended ? "\(m.label) (Recommended)" : m.label).tag(m.id)
+                            }
+                            Divider()
+                            Text("Custom…").tag(Self.customTag)
                         }
-                        Divider()
-                        Text("Custom…").tag(Self.customTag)
+                        .labelsHidden().fixedSize()
                     }
-                    .labelsHidden().fixedSize()
-                }
-                if isCustom {
-                    CardRow(symbol: "pencil", title: "Model ID") {
-                        TextField("Model ID", text: $customDraft, prompt: Text("e.g. claude-sonnet-5-5"))
-                            .labelsHidden()
-                            .frame(width: 220)
-                            .focused($customFocused)
-                            .onSubmit(applyCustom)
-                    }
-                }
-                CardRow(symbol: "gauge.with.dots.needle.50percent", title: "Effort") {
-                    Picker("Effort", selection: effort) {
-                        ForEach(Effort.allCases, id: \.self) { e in
-                            Text(e.rawValue.capitalized + (e == ModelCatalog.recommendedEffort(provider) ? " (Recommended)" : "")).tag(e)
+                    if isCustom {
+                        CardRow(symbol: "pencil", title: "Model ID") {
+                            TextField("Model ID", text: $customDraft, prompt: Text("e.g. claude-sonnet-5-5"))
+                                .labelsHidden()
+                                .frame(width: 220)
+                                .focused($customFocused)
+                                .onSubmit(applyCustom)
                         }
                     }
-                    .labelsHidden().fixedSize()
+                }
+                if provider != .api || service.isAnthropic {
+                    CardRow(symbol: "gauge.with.dots.needle.50percent", title: "Effort") {
+                        Picker("Effort", selection: effort) {
+                            ForEach(Effort.allCases, id: \.self) { e in
+                                Text(e.rawValue.capitalized + (e == ModelCatalog.recommendedEffort(provider) ? " (Recommended)" : "")).tag(e)
+                            }
+                        }
+                        .labelsHidden().fixedSize()
+                    }
                 }
             }
             CardSection("Behaviour") {
@@ -87,11 +116,82 @@ struct CleanupPage: View {
             }
         }
         .onAppear {
-            for p in Provider.allCases { found[p] = WarmCLI.locate(p.rawValue) }
+            for p in Provider.allCases.filter(\.isCLI) { found[p] = WarmCLI.locate(p.rawValue) }
             customDraft = model.wrappedValue
+            keySaved = !Keychain.get(service.rawValue).isEmpty
         }
         .onChange(of: customFocused) { if !customFocused { applyCustom() } }
-        .onChange(of: provider) { showCustom = false; customDraft = model.wrappedValue }
+        .onChange(of: keyFocused) { if !keyFocused { saveKey() } }
+        .onChange(of: provider) { showCustom = false; customDraft = model.wrappedValue; testResult = nil }
+        .onChange(of: service) { keyDraft = ""; keySaved = !Keychain.get(service.rawValue).isEmpty; apiModels = []; testResult = nil }
+        // The server's models: when the page opens, the service or address changes, or a key is saved.
+        .task(id: "\(provider)\(service)\(store.settings.apiBaseURL)\(keySaved)") { await fetchModels() }
+    }
+
+    // MARK: API key or local model
+
+    @ViewBuilder private var apiRows: some View {
+        CardRow(symbol: "network", title: "Service") {
+            Picker("Service", selection: $store.settings.apiService) {
+                ForEach(APIService.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            .labelsHidden().fixedSize()
+        }
+        if service.showsKey {
+            CardRow(symbol: "key", title: "API key", detail: keySaved ? "Saved in your Keychain" : service.needsKey ? nil : "Optional") {
+                SecureField("API key", text: $keyDraft, prompt: Text(keySaved ? "Replace the saved key" : "Paste your key"))
+                    .labelsHidden()
+                    .frame(width: 220)
+                    .focused($keyFocused)
+                    .onSubmit(saveKey)
+                if keySaved { Button("Remove") { keyDraft = ""; Keychain.set("", account: service.rawValue); keySaved = false } }
+            }
+        }
+        if service.showsAddress {
+            CardRow(symbol: "server.rack", title: "Server address") {
+                TextField("Server address", text: $store.settings.apiBaseURL, prompt: Text(service.defaultBaseURL.isEmpty ? "https://…/v1" : service.defaultBaseURL))
+                    .labelsHidden()
+                    .frame(width: 220)
+            }
+        }
+    }
+
+    private var apiModelRow: some View {
+        CardRow(symbol: "cpu", title: "Model", detail: service.isAnthropic ? "Empty: \(ModelCatalog.recommendedModel(.claude))" : nil) {
+            TextField("Model", text: $store.settings.apiModel, prompt: Text("Model ID")).labelsHidden().frame(width: 180)
+            if !apiChoices.isEmpty {
+                Menu("Models") { ForEach(apiChoices, id: \.self) { m in Button(m) { store.settings.apiModel = m } } }
+                    .fixedSize()
+            }
+        }
+    }
+
+    /// The typed key goes to the Keychain (never settings.json); the field empties.
+    private func saveKey() {
+        let k = keyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !k.isEmpty else { return }
+        Keychain.set(k, account: service.rawValue)
+        keyDraft = ""
+        keySaved = !Keychain.get(service.rawValue).isEmpty
+    }
+
+    private func fetchModels() async {
+        guard provider == .api else { return }
+        try? await Task.sleep(for: .milliseconds(500)) // an address being typed: wait for it
+        let c = APIRunner.config(store.settings)
+        guard !Task.isCancelled, c.base != nil, c.problem != .key else { return }
+        let list = await APIRunner.models(c)
+        if !Task.isCancelled { apiModels = list }
+    }
+
+    private func runTest() {
+        saveKey()
+        testing = true
+        testResult = nil
+        Task {
+            testResult = await app.testProvider(provider)
+            testing = false
+        }
     }
 
     private func pickModel(_ tag: String) {
@@ -114,5 +214,11 @@ struct CleanupPage: View {
 }
 
 extension Provider {
-    var title: String { self == .claude ? "Claude" : "Codex (ChatGPT)" }
+    var title: String {
+        switch self {
+        case .claude: return "Claude"
+        case .codex: return "Codex (ChatGPT)"
+        case .api: return "API key or local model"
+        }
+    }
 }

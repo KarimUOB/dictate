@@ -307,7 +307,10 @@ private struct HomeTab: View {
                 }
                 CardRow(symbol: "sparkles", title: "AI cleanup", detail: cleanupNote) {
                     Toggle("AI cleanup", isOn: $store.settings.cleanupEnabled).toggleStyle(.switch).labelsHidden()
+                        .disabled(notSetUp && !store.settings.cleanupEnabled)
                 }
+                .contentShape(Rectangle())
+                .onTapGesture { if notSetUp { app.openFromPanel(.cleanup) } } // the page that sets it up
                 CardRow(symbol: "speaker.slash", title: "Mute while recording") {
                     Toggle("Mute while recording", isOn: $store.settings.muteWhileRecording).toggleStyle(.switch).labelsHidden()
                 }
@@ -331,10 +334,17 @@ private struct HomeTab: View {
         }
     }
 
+    private var notSetUp: Bool { store.settings.providerProblem != nil }
+
     private var cleanupNote: String {
         let s = store.settings
+        if notSetUp { return "Not set up" }
         if s.cleanupEnabled && s.skipCleanupOffline && !panel.online { return "Offline: skipped until you're back online" }
-        return s.provider == .claude ? "Claude" : "Codex"
+        switch s.provider {
+        case .claude: return "Claude"
+        case .codex: return "Codex"
+        case .api: return s.apiService.label
+        }
     }
 
     private var chevron: some View {

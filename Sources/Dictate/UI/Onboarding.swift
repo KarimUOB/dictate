@@ -141,7 +141,7 @@ struct OnboardingView: View {
         s.inputMonitoring = CGPreflightListenEventAccess()
         // System Settings → Keyboard → "Press 🌐 key to": 0 = Do Nothing. Missing = the default (not Do Nothing).
         s.fnDoesNothing = UserDefaults(suiteName: "com.apple.HIToolbox").map { ($0.object(forKey: "AppleFnUsageType") as? Int) == 0 }
-        s.installed = Provider.allCases.filter { WarmCLI.locate($0.rawValue) != nil }
+        s.installed = Provider.allCases.filter { $0.isCLI && WarmCLI.locate($0.rawValue) != nil }
         s.appleReady = app.apple.isReady
         s.hotkey = app.tap != nil
         return s
@@ -257,17 +257,24 @@ struct OnboardingView: View {
         }
     }
 
-    /// The installed CLI: the chosen provider's, else the other one.
+    /// What cleanup can use: the API when it is chosen and ready, else the installed CLI (the chosen one, else the other).
     private var found: Provider? {
-        status.installed.contains(store.settings.provider) ? store.settings.provider : status.installed.first
+        let p = store.settings.provider
+        if p == .api && store.settings.providerProblem == nil { return .api }
+        return status.installed.contains(p) ? p : status.installed.first
     }
 
     private var cleanup: some View {
         Step("sparkles", "AI Cleanup", found != nil && store.settings.cleanupEnabled ? .done : .optional) {
             VStack(alignment: .leading, spacing: 6) {
                 if let found {
-                    Text("Found \(found == .claude ? "Claude Code" : "Codex")")
-                    Text("Your dictated text is sent to Claude or ChatGPT through your own login.")
+                    if found == .api {
+                        Text("Using \(store.settings.apiService.label)")
+                        Text("Your dictated text is sent there with your own key, or stays on this Mac for a local model.")
+                    } else {
+                        Text("Found \(found == .claude ? "Claude Code" : "Codex")")
+                        Text("Your dictated text is sent to Claude or ChatGPT through your own login.")
+                    }
                     HStack(spacing: 8) {
                         Button(testing ? "Testing…" : "Test") { test(found) }.disabled(testing)
                         if let testResult { Text(testResult).foregroundStyle(.secondary) }
@@ -278,13 +285,14 @@ struct OnboardingView: View {
                         Link("Get Claude Code", destination: URL(string: "https://docs.anthropic.com/en/docs/claude-code/setup")!)
                         Link("Get Codex", destination: URL(string: "https://github.com/openai/codex#quickstart")!)
                     }
+                    Text("Or use an API key or a local model: Settings → AI Cleanup")
                 }
             }
         } control: {
             if let found {
                 Toggle("AI cleanup", isOn: Binding(get: { store.settings.cleanupEnabled }, set: { on in
                     var s = store.settings
-                    if on { s.provider = found } // the CLI that is there
+                    if on { s.provider = found } // the one that is ready
                     s.cleanupEnabled = on
                     store.settings = s
                 }))
@@ -294,22 +302,12 @@ struct OnboardingView: View {
         }
     }
 
-    /// Cleans one sample sentence with `p`'s CLI: proves it is installed AND signed in.
+    /// Cleans one sample sentence with `p`: proves it is installed AND signed in (or the key and server work).
     private func test(_ p: Provider) {
         testing = true
         testResult = nil
         Task {
-            do {
-                _ = try await WarmCLI.runCold(p, app.cliConfig(p, systemPrompt: app.cleanupPrompt()),
-                                              message: userMessage(CleanupInput(transcript: "um so this is a test", style: .standard, context: nil)))
-                testResult = "Works ✓"
-            } catch WarmCLI.Failure.timedOut {
-                testResult = "No answer in 20 s. Check your connection."
-            } catch {
-                testResult = p == .claude ? "Not working. In Terminal, run claude and sign in."
-                                          : "Not working. In Terminal, run codex login."
-                log("setup test (\(p.rawValue)) failed: \(WarmCLI.kind(error))")
-            }
+            testResult = await app.testProvider(p)
             testing = false
         }
     }

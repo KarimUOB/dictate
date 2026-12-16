@@ -5,7 +5,11 @@ public enum TapWhileProcessing: String, Codable, CaseIterable, Sendable { case s
 public enum Engine: String, Codable, CaseIterable, Sendable { case parakeet, apple, cohere }
 /// Arabic's transcriber: Apple's built-in dictation model, or Cohere (the same download as dictation's).
 public enum ArabicModel: String, Codable, CaseIterable, Sendable { case apple, cohere }
-public enum Provider: String, Codable, CaseIterable, Sendable { case claude, codex }
+/// `claude` and `codex` are command-line tools; `api` is an HTTP API with the user's own key, or a local server.
+public enum Provider: String, Codable, CaseIterable, Sendable {
+    case claude, codex, api
+    public var isCLI: Bool { self != .api }
+}
 public enum Effort: String, Codable, CaseIterable, Sendable { case low, medium, high }
 public enum Style: String, Codable, CaseIterable, Sendable { case standard, casual, formal, email, code }
 /// `auto` = the notch if the screen has one, else the top.
@@ -55,6 +59,9 @@ public struct Settings: Codable, Equatable, Sendable {
     public var codexModel = "" // "" = the recommended model
     public var claudeEffort = ModelCatalog.recommendedEffort(.claude)
     public var codexEffort = ModelCatalog.recommendedEffort(.codex)
+    public var apiService = APIService.openai
+    public var apiBaseURL = "" // "" = the service's default address
+    public var apiModel = ""
     public var skipShortDictations = true
     public var appRules: [AppRule] = []
     public var autoSendURLs: [String] = [] // "host:port", e.g. "localhost:8080"
@@ -132,6 +139,9 @@ public extension Settings {
         read(.codexModel, &codexModel)
         read(.claudeEffort, &claudeEffort)
         read(.codexEffort, &codexEffort)
+        read(.apiService, &apiService)
+        read(.apiBaseURL, &apiBaseURL)
+        read(.apiModel, &apiModel)
         read(.skipShortDictations, &skipShortDictations)
         readEach(.appRules, &appRules)
         read(.autoSendURLs, &autoSendURLs)

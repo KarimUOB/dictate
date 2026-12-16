@@ -104,6 +104,9 @@ import Testing
         s.codexModel = "codex-x"
         s.claudeEffort = .high
         s.codexEffort = .medium
+        s.apiService = .ollama
+        s.apiBaseURL = "http://localhost:9999/v1"
+        s.apiModel = "llama-x"
         s.skipShortDictations = false
         s.appRules = [AppRule(bundleID: "com.example", name: "Example", autoSend: false, style: .code)]
         s.autoSendURLs = ["localhost:3000"]

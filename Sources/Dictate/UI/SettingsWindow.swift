@@ -200,7 +200,7 @@ struct SettingsRoot: View {
         case .shortcuts: ShortcutsPage()
         case .permissions: PermissionsPage(app: app)
         case .transcription: TranscriptionPage(app: app, setup: app.setup)
-        case .cleanup: CleanupPage()
+        case .cleanup: CleanupPage(app: app)
         case .vocabulary: VocabularyPage()
         case .apps: AppsPage()
         case .history: HistoryPage(app: app, history: app.history)

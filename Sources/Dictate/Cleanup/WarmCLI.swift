@@ -41,6 +41,7 @@ final class WarmCLI: @unchecked Sendable {
     enum Failure: Error, Equatable {
         case notConfigured, notInstalled, cannotStart, cannotWrite, timedOut, cancelled, emptyAnswer
         case cliError(String?) // the CLI reported an error; claude's error subtype or HTTP status if any
+        case httpStatus(Int), refused, unreachable // the API: its status code, a refusal, no connection
         case noAnswer(exitCode: Int32)
 
         /// For the log: never CLI output text.
@@ -55,6 +56,9 @@ final class WarmCLI: @unchecked Sendable {
             case .emptyAnswer: return "empty answer"
             case .cliError(let k): return "cli error" + (k.map { " (\($0))" } ?? "")
             case .noAnswer(let code): return "no answer (exit \(code))"
+            case .httpStatus(let code): return "http \(code)"
+            case .refused: return "refused"
+            case .unreachable: return "unreachable"
             }
         }
     }
@@ -167,6 +171,7 @@ final class WarmCLI: @unchecked Sendable {
         switch provider {
         case .claude: return CLIInvocation.claude(model: c.model, effort: c.effort, systemPrompt: c.systemPrompt)
         case .codex: return CLIInvocation.codex(model: c.model, effort: c.effort)
+        case .api: return [] // never run as a process
         }
     }
 
@@ -313,9 +318,7 @@ private final class Proc {
     }
 
     private static func cleaned(_ text: String?) -> Result<String, WarmCLI.Failure> {
-        let t = (text ?? "").replacingOccurrences(of: "<transcript>", with: "").replacingOccurrences(of: "</transcript>", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return t.isEmpty ? .failure(.emptyAnswer) : .success(t)
+        AnswerText.clean(text).map { .success($0) } ?? .failure(.emptyAnswer)
     }
 
     /// Claude's error subtype (only if it is a plain identifier) and HTTP status: never its message.
