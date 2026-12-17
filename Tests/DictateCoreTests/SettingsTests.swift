@@ -125,6 +125,7 @@ import Testing
         s.autoInstallUpdates = true
         s.keepRecordingsForAB = true
         s.saveHistory = false
+        s.showTips = false
         s.onboardingDone = true
         s.modelApproved = false
         // Every field must differ from its default, or a key that init(from:) forgets to read goes unnoticed.

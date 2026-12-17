@@ -88,6 +88,7 @@ public struct Settings: Codable, Equatable, Sendable {
     public var autoInstallUpdates = false
     public var keepRecordingsForAB = false
     public var saveHistory = true // the last 100 dictations are kept in history.json
+    public var showTips = true // a tip under each Settings page and one in the menu-bar panel
     public var onboardingDone = false
     /// False only on a fresh install, until the user presses Download in setup: the speech model isn't
     /// downloaded before that. True for every existing settings file (a missing key keeps this default).
@@ -172,6 +173,7 @@ public extension Settings {
         read(.autoInstallUpdates, &autoInstallUpdates)
         read(.keepRecordingsForAB, &keepRecordingsForAB)
         read(.saveHistory, &saveHistory)
+        read(.showTips, &showTips)
         read(.onboardingDone, &onboardingDone)
         read(.modelApproved, &modelApproved)
     }

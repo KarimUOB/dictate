@@ -32,7 +32,7 @@ import SwiftUI
         shoot("setup", OnboardingView(app: app, setup: app.setup, height: 1500), nil)
         for page in SettingsPage.allCases where page != .history || args.contains("--history") {
             app.settingsNav.page = page
-            shoot("settings-\(page)", SettingsRoot(app: app, nav: app.settingsNav), NSSize(width: 780, height: 1100))
+            shoot("settings-\(page)", SettingsRoot(app: app, nav: app.settingsNav), NSSize(width: 780, height: page == .tips ? 3300 : 1100)) // Tips is long
         }
         shoot("panel", PanelView(app: app, panel: app.panel).background(Color(nsColor: .windowBackgroundColor)), nil) // a popover has no backdrop of its own
         exit(0)

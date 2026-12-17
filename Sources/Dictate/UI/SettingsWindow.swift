@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 // MARK: - Settings window: one window, a searchable sidebar of grouped pages, each page a scroll of cards
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case general, shortcuts, permissions, transcription, cleanup, vocabulary, apps, history, about
+    case general, shortcuts, permissions, transcription, cleanup, vocabulary, apps, history, tips, about
     var id: Self { self }
 
     var title: String { self == .cleanup ? "AI Cleanup" : rawValue.capitalized }
@@ -21,6 +21,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .vocabulary: return "character.book.closed"
         case .apps: return "square.grid.2x2"
         case .history: return "clock"
+        case .tips: return "lightbulb"
         case .about: return "info.circle"
         }
     }
@@ -36,6 +37,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .vocabulary: return "dictionary words aliases spelling snippet snippets trigger"
         case .apps: return "auto-send enter style web addresses url browser safari chrome"
         case .history: return "dictations search stats words per minute re-clean copy paste again clear"
+        case .tips: return "help tricks how to guide troubleshooting problem fix not working stuck"
         case .about: return "version updates setup import export"
         }
     }
@@ -52,7 +54,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         ("Speech", [.transcription, .cleanup, .vocabulary]),
         ("Apps", [.apps]),
         ("Data", [.history]),
-        (nil, [.about]),
+        (nil, [.tips, .about]),
     ]
 }
 
@@ -98,6 +100,7 @@ enum SetupPhase: Equatable {
 struct SettingsRoot: View {
     let app: App
     @ObservedObject var nav: SettingsNavigation
+    @ObservedObject var store = Store.shared
     @State private var query = ""
     @FocusState private var sidebarFocused: Bool
 
@@ -113,6 +116,9 @@ struct SettingsRoot: View {
                     .padding(.horizontal, 20)
                     .frame(maxWidth: .infinity)
                 detail(page)
+                if store.settings.showTips, let topic = Tip.Topic(rawValue: page.rawValue), !Tips.about(topic).isEmpty {
+                    TipBar(tips: Tips.about(topic)) { nav.page = .tips }.id(page)
+                }
             }
         }
         .frame(minWidth: 720, minHeight: 500)
@@ -204,6 +210,7 @@ struct SettingsRoot: View {
         case .vocabulary: VocabularyPage()
         case .apps: AppsPage()
         case .history: HistoryPage(app: app, history: app.history)
+        case .tips: TipsPage(nav: nav)
         case .about: AboutPage(app: app)
         }
     }
@@ -257,6 +264,39 @@ struct PanelMaterial: NSViewRepresentable {
     }
 
     func updateNSView(_ v: NSVisualEffectView, context: Context) {}
+}
+
+/// One tip under a page, with a button for the next and one for all of them.
+struct TipBar: View {
+    let tips: [Tip]
+    let allTips: () -> Void
+    @State private var index = Int.random(in: 0..<1000)
+
+    var body: some View {
+        let tip = tips[index % tips.count]
+        Card(padding: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: "lightbulb.fill").foregroundStyle(.yellow).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(tip.title).font(.callout.weight(.semibold))
+                    Text(tip.text).font(.callout).foregroundStyle(.secondary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Tip: \(tip.title). \(tip.text)")
+                Spacer()
+                if tips.count > 1 {
+                    Button("Next tip", systemImage: "chevron.right") { index += 1 }
+                        .labelStyle(.iconOnly).buttonStyle(.borderless).help("Next tip")
+                }
+                Button("All tips", action: allTips).buttonStyle(.link).font(.callout)
+            }
+        }
+        .frame(maxWidth: 640, alignment: .leading)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 14)
+        .frame(maxWidth: .infinity)
+    }
 }
 
 // MARK: Shared bits for the pages

@@ -199,9 +199,14 @@ struct OnboardingView: View {
 
     private var header: some View {
         HStack(spacing: 14) {
-            Image(systemName: "waveform.circle.fill") // the panel's mark
-                .font(.system(size: 44))
-                .symbolRenderingMode(.hierarchical)
+            // The app icon, drawn here: the menu-bar mark in white on the icon's coral (scripts/make-icon.swift).
+            Image(nsImage: MenuBarIcon.image(.solid(levels: nil))).resizable().renderingMode(.template)
+                .foregroundStyle(.white)
+                .frame(width: 30, height: 30)
+                .frame(width: 48, height: 48)
+                .background(LinearGradient(colors: [Color(red: 1, green: 0.48, blue: 0.30), Color(red: 0.91, green: 0.25, blue: 0.24)],
+                                           startPoint: .top, endPoint: .bottom),
+                            in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Welcome to Dictate").font(.title2.weight(.semibold))
@@ -223,6 +228,8 @@ struct OnboardingView: View {
         HStack {
             Note("Settings → About shows this again.")
             Spacer()
+            Button("Tips and tricks") { app.openSettings(page: .tips) }
+                .controlSize(.large)
             Button("Done") { app.onboardingWindow?.close() }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
