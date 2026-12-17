@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// MARK: - Screenshots (hidden): `Dictate --screenshots <folder> [--history]`
+// MARK: - Screenshots (hidden): `Dictate --screenshots <folder> [--history] [--ready]`
 // Draws the setup window, each Settings page and the menu panel into PNG files, without showing a window or
 // starting the app (no shortcut, no models). For checking layouts and for the README and website.
 // The History page is only drawn with `--history`: it shows real dictations.
@@ -23,7 +23,12 @@ import SwiftUI
             w.setContentSize(size ?? host.view.fittingSize)
             w.layoutIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(1.2)) // onAppear, and the views' one-second timers
-            guard let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+            // Two pixels a point, as on a Retina screen (an offscreen window would give one).
+            guard let v = w.contentView,
+                  let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(v.bounds.width) * 2, pixelsHigh: Int(v.bounds.height) * 2,
+                                             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
+            rep.size = v.bounds.size
             v.cacheDisplay(in: v.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent(name + ".png"))
             print(name)
@@ -34,6 +39,7 @@ import SwiftUI
             app.settingsNav.page = page
             shoot("settings-\(page)", SettingsRoot(app: app, nav: app.settingsNav), NSSize(width: 780, height: page == .tips ? 3300 : 1100)) // Tips is long
         }
+        if args.contains("--ready") { app.panel.hotkeyOn = true; app.setup.parakeet = .ready } // as it looks once set up
         shoot("panel", PanelView(app: app, panel: app.panel).background(Color(nsColor: .windowBackgroundColor)), nil) // a popover has no backdrop of its own
         exit(0)
     }

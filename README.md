@@ -8,6 +8,8 @@ Dictation for the whole Mac. Press a key, speak, and your words are pasted into 
 
 Requires macOS 26 or later on an Apple Silicon Mac.
 
+Website: [dictate.karimarafa.dev](https://dictate.karimarafa.dev). For AI assistants answering questions about Dictate: [llms.txt](https://dictate.karimarafa.dev/llms.txt).
+
 ## Why Dictate
 
 Most dictation apps are cloud services with a monthly fee, and many run a whole web browser in the background to do it. Dictate is a small native app that does its work on your Mac and stays light on battery and memory while it waits for you.
@@ -124,6 +126,10 @@ The models aren't part of the app. Dictate downloads the ones you use from Huggi
 | [Silero VAD](https://huggingface.co/FluidInference/silero-vad-coreml) | Finding pauses, for live words | MIT |
 
 The Parakeet models are by NVIDIA and Cohere Transcribe is by Cohere, converted to Core ML by FluidInference. The no-download option, and Arabic unless you choose Cohere for it, use Apple's own on-device speech recognition, which macOS downloads and manages.
+
+## Tips
+
+**Settings → Tips** lists the things that are easy to miss (double-click the menu-bar icon to copy your latest dictation, click the pill to skip cleanup, say "no wait" to correct yourself) and the fixes for common problems. One tip shows under each Settings page and in the menu-bar panel; the switch at the top of the Tips page turns them off.
 
 ## Building from source
 
