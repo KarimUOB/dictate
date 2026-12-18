@@ -62,6 +62,9 @@ import Testing
         #expect(!CLIInvocation.codex(model: "", effort: .low).contains("-m"))
         #expect(!CLIInvocation.claude(model: "", effort: .low, systemPrompt: "P").contains("--model"))
         #expect(ModelCatalog.resolve(.claude, "") == "claude-haiku-5-5")
+        #expect(ModelCatalog.resolve(.codex, "") == "gpt-6-luna")
+        #expect(CLIInvocation.codex(model: "gpt-6-luna", effort: .low).contains("-m"))
+        #expect(!CLIInvocation.codex(model: ModelCatalog.codexOwnChoice, effort: .low).contains("-m")) // Codex's own default
         #expect(ModelCatalog.resolve(.claude, "claude-sonnet-5-5") == "claude-sonnet-5-5")
     }
 
@@ -108,6 +111,7 @@ import Testing
 
     @Test func settingsDefaultsComeFromCatalog() {
         #expect(Settings.defaults.claudeModel == ModelCatalog.recommendedModel(.claude))
+        #expect(Settings.defaults.codexModel == "gpt-6-luna")
         #expect(Settings.defaults.claudeEffort == ModelCatalog.recommendedEffort(.claude))
         #expect(Settings.defaults.codexEffort == ModelCatalog.recommendedEffort(.codex))
     }

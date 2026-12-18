@@ -64,7 +64,7 @@ public struct Settings: Codable, Equatable, Sendable {
     public var skipCleanupOffline = true // no internet: paste the transcript, don't wait on the CLI
     public var provider = Provider.claude
     public var claudeModel = ModelCatalog.recommendedModel(.claude)
-    public var codexModel = "" // "" = the recommended model
+    public var codexModel = ModelCatalog.recommendedModel(.codex)
     public var claudeEffort = ModelCatalog.recommendedEffort(.claude)
     public var codexEffort = ModelCatalog.recommendedEffort(.codex)
     public var apiService = APIService.openai
@@ -150,6 +150,7 @@ public extension Settings {
         read(.provider, &provider)
         read(.claudeModel, &claudeModel)
         read(.codexModel, &codexModel)
+        if codexModel.isEmpty { codexModel = ModelCatalog.recommendedModel(.codex) } // older settings: "" meant the recommended one
         read(.claudeEffort, &claudeEffort)
         read(.codexEffort, &codexEffort)
         read(.apiService, &apiService)

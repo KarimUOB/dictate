@@ -35,14 +35,17 @@ public enum ModelCatalog {
                     ("claude-sonnet-5-5", "Claude Sonnet 5.5", false),
                     ("claude-opus-5-5", "Claude Opus 5.5", false)]
         case .codex:
-            // "" = no -m flag: Codex picks its own recommended model. OpenAI's docs name no fastest model.
-            return [("", "Codex default", true),
-                    ("gpt-6-luna", "GPT-6 Luna", false),
+            // Luna is OpenAI's "most efficient model for focused, high-volume tasks": their Haiku.
+            return [("gpt-6-luna", "GPT-6 Luna", true),
                     ("gpt-6.1-terra", "GPT-6.1 Terra", false),
-                    ("gpt-6.2-sol", "GPT-6.2 Sol", false)]
+                    ("gpt-6.2-sol", "GPT-6.2 Sol", false),
+                    (codexOwnChoice, "Whatever Codex picks", false)]
         case .api: return [] // the model comes from the server (see `APIConfig`)
         }
     }
+
+    /// No `-m` flag: Codex runs its own default. The way out if a listed model is retired before the app is updated.
+    public static let codexOwnChoice = "codex-default"
 
     public static func recommendedEffort(_ p: Provider) -> Effort {
         switch p {
@@ -75,7 +78,7 @@ public enum CLIInvocation {
     public static func codex(model: String, effort: Effort) -> [String] {
         ["exec", "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules",
          "--sandbox", "read-only", "--disable", "shell_tool", "-c", "model_reasoning_effort=\(effort.rawValue)"]
-            + (model.isEmpty ? [] : ["-m", model]) + ["-"]
+            + (model.isEmpty || model == ModelCatalog.codexOwnChoice ? [] : ["-m", model]) + ["-"]
     }
 }
 
