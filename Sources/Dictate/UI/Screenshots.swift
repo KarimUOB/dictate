@@ -40,7 +40,10 @@ import SwiftUI
             shoot("settings-\(page)", SettingsRoot(app: app, nav: app.settingsNav), NSSize(width: 780, height: page == .tips ? 3300 : 1100)) // Tips is long
         }
         if args.contains("--ready") { app.panel.hotkeyOn = true; app.setup.parakeet = .ready } // as it looks once set up
-        shoot("panel", PanelView(app: app, panel: app.panel).background(Color(nsColor: .windowBackgroundColor)), nil) // a popover has no backdrop of its own
+        for tab in PanelTab.allCases { // panel.png is the Home tab
+            app.panel.tab = tab
+            shoot(tab == .home ? "panel" : "panel-\(tab)", PanelView(app: app, panel: app.panel).background(Color(nsColor: .windowBackgroundColor)), nil) // a popover has no backdrop of its own
+        }
         exit(0)
     }
 }

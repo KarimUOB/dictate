@@ -87,7 +87,8 @@ final class WarmCLI: @unchecked Sendable {
     var isInstalled: Bool { Self.locate(provider.rawValue) != nil }
 
     static func locate(_ name: String) -> String? {
-        CLILocator.find(name, home: NSHomeDirectory(), extraPATH: LoginShell.path) { FileManager.default.isExecutableFile(atPath: $0) }
+        if ProcessInfo.processInfo.environment["DICTATE_NO_CLI"] != nil { return nil } // to see and test a Mac with neither tool
+        return CLILocator.find(name, home: NSHomeDirectory(), extraPATH: LoginShell.path) { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
     /// Starts an idle process now, so the next cleanup has no startup delay (claude only).
