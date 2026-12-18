@@ -6,6 +6,17 @@ import SwiftUI
 // starting the app (no shortcut, no models). For checking layouts and for the README and website.
 // The History page is only drawn with `--history`: it shows real dictations.
 
+/// Draws as the front window does: switches and selections in the accent colour, not a background window's grey.
+private final class FrontWindow: NSWindow {
+    override var isKeyWindow: Bool { true }
+    override var isMainWindow: Bool { true }
+    // What AppKit's controls ask (not in the headers; only this hidden mode relies on it).
+    @objc(hasKeyAppearance) func keyLook() -> Bool { true }
+    @objc(_hasKeyAppearance) func keyLook2() -> Bool { true }
+    @objc(hasMainAppearance) func mainLook() -> Bool { true }
+    @objc(_hasMainAppearance) func mainLook2() -> Bool { true }
+}
+
 @MainActor enum Screenshots {
     static func main(_ args: [String]) -> Never {
         guard let i = args.firstIndex(of: "--screenshots"), i + 1 < args.count else {
@@ -19,7 +30,7 @@ import SwiftUI
 
         func shoot(_ name: String, _ view: some View, _ size: NSSize?) {
             let host = NSHostingController(rootView: view)
-            let w = NSWindow(contentViewController: host)
+            let w = FrontWindow(contentViewController: host)
             w.setContentSize(size ?? host.view.fittingSize)
             w.layoutIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(1.2)) // onAppear, and the views' one-second timers
