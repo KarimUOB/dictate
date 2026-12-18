@@ -227,13 +227,13 @@
       <div class="keys">
         <button class="key" id="key" type="button">
           <span class="cap"><svg width="15" height="15" viewBox="0 0 15 15" aria-hidden="true"><circle cx="7.5" cy="7.5" r="6.2"/><ellipse cx="7.5" cy="7.5" rx="2.7" ry="6.2"/><path d="M1.3 7.5h12.4"/></svg>fn</span>
-          <span><span id="key-title">Press to dictate</span><small>Press again when you&rsquo;re done</small></span>
+          <span><span id="key-title">Click to dictate</span><small>Click again when you&rsquo;re done</small></span>
         </button>
         <button class="voice" id="voice" type="button" aria-pressed="false" hidden>Use my own voice</button>
       </div>
     </div>
 
-    <p class="under" id="said" aria-live="polite">Press fn to watch a dictation. Then double-click the icon in the menu bar.</p>
+    <p class="under" id="said" aria-live="polite">Click the fn key to watch a dictation. Then double-click the icon in the menu bar.</p>
   </section>
 
   <section class="four" aria-label="What Dictate is">
@@ -319,10 +319,11 @@
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const wait = ms => new Promise(r => setTimeout(r, ms));
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const lang = navigator.language || "en-US";
+  // Browsers' speech services know en-US everywhere but not every English locale (en-AE is refused), so English is asked for as en-US.
+  let lang = /^en\b/i.test(navigator.language || "en") ? "en-US" : navigator.language;
   let next = 0, skip = false, voice = false, rec = null, onDevice = false, noteTimer = 0;
 
-  function rest() { scene.dataset.state = "idle"; keyTitle.textContent = voice ? "Press and speak" : "Press to dictate"; }
+  function rest() { scene.dataset.state = "idle"; keyTitle.textContent = voice ? "Click and speak" : "Click to dictate"; }
   function note(text, ms) { // a short message in the pill
     if (!["idle", "note"].includes(scene.dataset.state)) return;
     clearTimeout(noteTimer);
@@ -360,7 +361,11 @@
     if (onDevice) try { rec.processLocally = true; } catch {}
     rec.onresult = e => { text = [...e.results].map(r => r[0].transcript).join("").trim(); heard.textContent = text || "Listening"; };
     rec.onerror = e => { failed = e.error; };
-    rec.onend = () => { rec = null; heardIt(text, failed); };
+    rec.onend = () => {
+      rec = null;
+      if (failed === "language-not-supported" && lang !== "en-US") { lang = "en-US"; listen(); return; } // once, in English
+      heardIt(text, failed);
+    };
     begin("Notes");
     setTimeout(() => rec && rec.stop(), 30000); // half a minute is plenty for a try-out
     try { rec.start(); } catch { rec = null; heardIt("", "not-allowed"); }
@@ -370,18 +375,24 @@
     if (text) {
       typed.textContent = text[0].toUpperCase() + text.slice(1);
       said.textContent = "That is your browser’s plain transcript. Dictate’s own speech model adds the punctuation, and your AI can take out the ums.";
+    } else if (failed === "not-allowed") {
+      said.textContent = "The microphone is blocked for this page. Allow it in the address bar, then click the key again.";
     } else if (failed && failed !== "no-speech" && failed !== "aborted") {
       setVoice(false);
-      said.textContent = "Your browser didn’t let this page listen. Press fn to watch the example instead.";
-    } else said.textContent = "Didn’t catch anything. Press fn and try again.";
+      said.textContent = ({
+        "service-not-allowed": "This browser\u2019s speech recognition is switched off. Safari needs Dictation turned on in System Settings.",
+        "network": "This browser has no speech service to listen with. Chrome and Safari do.",
+        "audio-capture": "No microphone was found.",
+      }[failed] || "Your browser stopped listening (" + failed + ").") + " Click the fn key to watch the example instead.";
+    } else said.textContent = "Didn\u2019t catch anything. Click the key and try again.";
   }
   function setVoice(on) {
     voice = on;
     $("voice").setAttribute("aria-pressed", on);
     rest();
-    said.textContent = !on ? "Press fn to watch a dictation. Then double-click the icon in the menu bar."
-      : onDevice ? "Press fn and speak. Your browser does the listening, on this device."
-      : "Press fn and speak. On this page your browser does the listening, and it may send the audio to its maker. The app never sends your voice anywhere.";
+    said.textContent = !on ? "Click the fn key to watch a dictation. Then double-click the icon in the menu bar."
+      : onDevice ? "Click the fn key and speak. Your browser does the listening, on this device."
+      : "Click the fn key and speak. On this page your browser does the listening, and it may send the audio to its maker. The app never sends your voice anywhere.";
   }
 
   $("key").addEventListener("click", () => {
