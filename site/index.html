@@ -401,7 +401,7 @@
     if (state === "cleaning") return;
     voice ? listen() : example();
   });
-  if (SR) {
+  if (SR && !navigator.brave) { // Brave has the interface but no speech service behind it: listening always fails there
     $("voice").hidden = false;
     $("voice").addEventListener("click", () => { if (!rec && scene.dataset.state !== "cleaning") setVoice(!voice); });
     SR.available?.({ langs: [lang], processLocally: true }).then(a => { onDevice = a === "available"; }).catch(() => {});
