@@ -129,7 +129,7 @@ extension Settings {
         switch provider {
         case .claude, .codex:
             return WarmCLI.locate(provider.rawValue) != nil ? nil
-                : "\(provider == .claude ? "Claude Code" : "Codex") isn't installed. Choose another option below, or install it."
+                : "\(provider == .claude ? "Claude Code" : "Codex") isn't installed. Install it below, or choose another option."
         case .api:
             switch APIRunner.config(self).problem {
             case nil: return nil

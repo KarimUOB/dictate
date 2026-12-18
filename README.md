@@ -31,7 +31,7 @@ Your voice never leaves your Mac: it's turned into text here.
 **Text goes to the AI you chose, and only when you use AI.** There are three ways, and you pick one in Settings → AI Cleanup:
 
 - **Claude Code or Codex:** Dictate passes text to the `claude` or `codex` command-line tool you have installed, which sends it to Anthropic or OpenAI through your own login.
-- **Your own API key:** Dictate sends text straight to the service you chose (OpenAI, Anthropic, OpenRouter, or a server address you typed) and nowhere else. The key is kept in your Mac's Keychain, never in a settings file or the log.
+- **Your own API key:** Dictate sends text straight to the service you chose (OpenAI, Anthropic, Google Gemini, OpenRouter, or a server address you typed) and nowhere else. The key is kept in your Mac's Keychain, never in a settings file or the log.
 - **A model on your Mac** (Ollama or LM Studio): the text goes to that app on this Mac and never leaves it.
 
 Text is sent only in these cases:
@@ -95,9 +95,9 @@ When something goes wrong, the pill at the top of the screen says what, for exam
 
 ## AI cleanup (optional)
 
-Open **Settings → AI Cleanup**, choose a provider, press **Test**, then turn on **Clean up dictations with AI**. Pick whichever you already have:
+The setup window has an **AI Cleanup** row that does this for you: install or sign in to Claude or ChatGPT with one button, paste an API key, or pick a model already running on your Mac. The same options are in **Settings → AI Cleanup**, where you choose a provider, press **Test**, then turn on **Clean up dictations with AI**. Pick whichever you already have:
 
-- **An API key.** Choose "API key or local model", pick OpenAI, Anthropic or OpenRouter, and paste your key. Pick a model from the list (a small, fast one is plenty). You pay the service for what you use, usually a fraction of a cent per dictation.
+- **An API key.** Choose "API key or local model", pick OpenAI, Anthropic, Google Gemini or OpenRouter, and paste your key. Pick a model from the list (a small, fast one is plenty). You pay the service for what you use, usually a fraction of a cent per dictation.
 - **A model on your Mac, free and private.** Install [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai), download a model in it, then choose it under "API key or local model". Nothing leaves your Mac.
 - **Claude Code or Codex.** If you use [Claude Code](https://github.com/anthropics/claude-code) or [Codex](https://github.com/openai/codex) with a paid Claude or ChatGPT plan, sign in once in Terminal (`claude` or `codex login`) and Dictate uses that login. It looks for the tool in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `~/.claude/local`, `~/.bun/bin`, `~/.npm-global/bin` and your login shell's `PATH`.
 - **Another server.** "Other (OpenAI-compatible)" takes any address that speaks the OpenAI chat format.

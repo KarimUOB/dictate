@@ -1,3 +1,4 @@
+import AppKit
 import DictateCore
 import SwiftUI
 
@@ -5,6 +6,7 @@ struct CleanupPage: View {
     let app: App
     @ObservedObject var store = Store.shared
     @State private var found: [Provider: String] = [:] // each CLI's path, if found
+    @State private var signedIn: Bool? // the chosen CLI's sign-in; nil = unknown
     @State private var showCustom = false
     @State private var customDraft = ""
     @FocusState private var customFocused: Bool
@@ -54,8 +56,12 @@ struct CleanupPage: View {
                     .labelsHidden().fixedSize()
                 }
                 ForEach(Provider.allCases.filter { $0.isCLI && $0 == provider }, id: \.self) { p in // only the tool in use
+                    let installed = found[p] != nil
                     CardRow(symbol: "terminal", title: p.rawValue, detail: found[p]) {
-                        StatusDot(on: found[p] != nil, onText: "Found", offText: "Not found")
+                        StatusDot(on: installed && signedIn != false, onText: "Ready", offText: installed ? "Not signed in" : "Not installed")
+                        if !installed || signedIn == false {
+                            Button(installed ? "Sign In…" : "Install…") { CLISetup.run(p, install: !installed) }
+                        }
                     }
                 }
                 if provider == .api { apiRows }
@@ -118,13 +124,14 @@ struct CleanupPage: View {
             }
         }
         .onAppear {
-            for p in Provider.allCases.filter(\.isCLI) { found[p] = WarmCLI.locate(p.rawValue) }
+            refreshCLI()
             customDraft = model.wrappedValue
             keySaved = !Keychain.get(service.rawValue).isEmpty
         }
         .onChange(of: customFocused) { if !customFocused { applyCustom() } }
         .onChange(of: keyFocused) { if !keyFocused { saveKey() } }
-        .onChange(of: provider) { showCustom = false; customDraft = model.wrappedValue; testResult = nil }
+        .onChange(of: provider) { showCustom = false; customDraft = model.wrappedValue; testResult = nil; signedIn = nil; refreshCLI() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in refreshCLI() } // back from Terminal
         .onChange(of: service) { old, _ in
             // A key typed for the old service is saved under it, never the new one. Model and address belong to a service.
             let typed = keyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -185,6 +192,17 @@ struct CleanupPage: View {
         case .ollama, .lmstudio: return "The name of a model you've downloaded in \(service == .ollama ? "Ollama" : "LM Studio"). They are listed here while it's running."
         case .custom: return "The model's name on your server."
         default: return "Add your key and the models are listed here."
+        }
+    }
+
+    /// Where each CLI is, and whether the chosen one is signed in.
+    private func refreshCLI() {
+        for p in Provider.allCases.filter(\.isCLI) { found[p] = WarmCLI.locate(p.rawValue) }
+        let p = provider
+        guard p.isCLI, found[p] != nil else { signedIn = nil; return }
+        Task {
+            let s = await WarmCLI.signedIn(p)
+            if provider == p { signedIn = s }
         }
     }
 

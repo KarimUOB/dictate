@@ -4,12 +4,13 @@ import Foundation
 
 /// The services the "API key or local model" provider can talk to.
 public enum APIService: String, Codable, CaseIterable, Sendable {
-    case openai, anthropic, openrouter, ollama, lmstudio, custom
+    case openai, anthropic, gemini, openrouter, ollama, lmstudio, custom
 
     public var label: String {
         switch self {
         case .openai: return "OpenAI"
         case .anthropic: return "Anthropic"
+        case .gemini: return "Google Gemini"
         case .openrouter: return "OpenRouter"
         case .ollama: return "Ollama (on this Mac)"
         case .lmstudio: return "LM Studio (on this Mac)"
@@ -22,6 +23,7 @@ public enum APIService: String, Codable, CaseIterable, Sendable {
         switch self {
         case .openai: return "https://api.openai.com/v1"
         case .anthropic: return "https://api.anthropic.com/v1"
+        case .gemini: return "https://generativelanguage.googleapis.com/v1beta/openai"
         case .openrouter: return "https://openrouter.ai/api/v1"
         case .ollama: return "http://localhost:11434/v1"
         case .lmstudio: return "http://localhost:1234/v1"
@@ -30,11 +32,35 @@ public enum APIService: String, Codable, CaseIterable, Sendable {
     }
 
     /// Ollama and LM Studio take no key; Other takes one if the server wants it.
-    public var needsKey: Bool { self == .openai || self == .anthropic || self == .openrouter }
+    public var needsKey: Bool { self == .openai || self == .anthropic || self == .gemini || self == .openrouter }
     public var showsKey: Bool { self != .ollama && self != .lmstudio }
     /// Where the server address is shown: the local servers (a custom port) and Other.
     public var showsAddress: Bool { self == .ollama || self == .lmstudio || self == .custom }
     public var isAnthropic: Bool { self == .anthropic }
+
+    /// The service a pasted key belongs to, from its prefix; nil when the prefix says nothing (ask the user).
+    public static func detect(key: String) -> APIService? {
+        let k = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        if k.hasPrefix("sk-ant-") { return .anthropic }
+        if k.hasPrefix("sk-or-") { return .openrouter }
+        if k.hasPrefix("AIza") { return .gemini }
+        return k.hasPrefix("sk-") ? .openai : nil
+    }
+
+    /// A cheap, fast model among the ids the server listed, for the first run; nil when none fits (Anthropic
+    /// has its own recommended model, the others no rule).
+    public func defaultModel(from ids: [String]) -> String? {
+        func best(_ prefix: String, contains: String, not: [String]) -> String? {
+            ids.filter { id in id.hasPrefix(prefix) && (contains.isEmpty || id.contains(contains)) && !not.contains(where: id.contains) }.max()
+        }
+        let mini = ["audio", "realtime", "transcribe", "tts", "search", "image", "codex"]
+        switch self {
+        case .openai: return best("gpt-", contains: "mini", not: mini)
+        case .gemini: return best("", contains: "flash", not: ["image", "tts", "live", "audio", "embedding", "exp"])
+        case .openrouter: return best("anthropic/claude-haiku", contains: "", not: []) ?? best("openai/gpt-", contains: "mini", not: mini)
+        default: return nil
+        }
+    }
 }
 
 /// What is missing before the API can be used.
@@ -142,7 +168,8 @@ public struct APIConfig: Equatable, Sendable {
         guard (200..<300).contains(status),
               let j = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
               let data = j["data"] as? [[String: Any]] else { return nil }
-        return data.compactMap { $0["id"] as? String }.sorted()
+        // Gemini lists "models/gemini-…" but takes "gemini-…".
+        return data.compactMap { ($0["id"] as? String).map { $0.hasPrefix("models/") ? String($0.dropFirst(7)) : $0 } }.sorted()
     }
 }
 

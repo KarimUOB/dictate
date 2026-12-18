@@ -91,6 +91,43 @@ final class WarmCLI: @unchecked Sendable {
         return CLILocator.find(name, home: NSHomeDirectory(), extraPATH: LoginShell.path) { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
+    /// What a CLI run starts with: our environment, the default (personal) Claude login, and a PATH that finds `exe`'s `node`.
+    static func environment(for exe: String) -> [String: String] {
+        var env = ProcessInfo.processInfo.environment
+        env.removeValue(forKey: "CLAUDE_CONFIG_DIR")
+        // The CLI's own folder first: an npm-installed CLI needs the `node` next to it.
+        env["PATH"] = [(exe as NSString).deletingLastPathComponent, "/opt/homebrew/bin", "/usr/local/bin",
+                       LoginShell.path, env["PATH"] ?? "", "/usr/bin:/bin:/usr/sbin:/sbin"]
+            .filter { !$0.isEmpty }.joined(separator: ":")
+        return env
+    }
+
+    /// Whether `p`'s CLI is signed in, asked of the tool itself (5 s limit); nil when it can't be told or it isn't installed.
+    /// `DICTATE_CLI_SIGNED_OUT` answers false without running anything (to see and test that state).
+    static func signedIn(_ p: Provider) async -> Bool? {
+        if ProcessInfo.processInfo.environment["DICTATE_CLI_SIGNED_OUT"] != nil { return false }
+        guard p.isCLI, let exe = locate(p.rawValue) else { return nil }
+        return await withCheckedContinuation { cont in
+            DispatchQueue.global().async {
+                final class Output: @unchecked Sendable { var data = Data() }
+                // `claude auth status` fails with any inherited CLAUDE* variable and reads as signed out without USER.
+                var env = environment(for: exe).filter { !$0.key.hasPrefix("CLAUDE") }
+                env["HOME"] = NSHomeDirectory()
+                env["USER"] = env["USER"] ?? NSUserName()
+                let proc = Process(), pipe = Pipe(), output = Output(), done = DispatchSemaphore(value: 0)
+                proc.executableURL = URL(fileURLWithPath: exe)
+                proc.arguments = p == .claude ? ["auth", "status"] : ["login", "status"]
+                proc.environment = env
+                proc.standardInput = FileHandle.nullDevice; proc.standardOutput = pipe; proc.standardError = pipe // codex says "Not logged in" on either
+                do { try proc.run() } catch { cont.resume(returning: nil); return }
+                DispatchQueue.global().async { output.data = pipe.fileHandleForReading.readDataToEndOfFile(); done.signal() }
+                guard done.wait(timeout: .now() + 5) == .success else { proc.terminate(); cont.resume(returning: nil); return }
+                proc.waitUntilExit()
+                cont.resume(returning: AIReason.signedIn(p, exitCode: proc.terminationStatus, output: String(decoding: output.data, as: UTF8.self)))
+            }
+        }
+    }
+
     /// Starts an idle process now, so the next cleanup has no startup delay (claude only).
     func prewarm() { queue.async { self.warmIfNeeded() } }
 
@@ -231,13 +268,7 @@ private final class Proc {
         try? FileManager.default.createDirectory(at: cwd, withIntermediateDirectories: true)
         process.executableURL = URL(fileURLWithPath: exe)
         process.arguments = args
-        var env = ProcessInfo.processInfo.environment
-        env.removeValue(forKey: "CLAUDE_CONFIG_DIR") // the default (personal) Claude login
-        // The CLI's own folder first: an npm-installed CLI needs the `node` next to it.
-        env["PATH"] = [(exe as NSString).deletingLastPathComponent, "/opt/homebrew/bin", "/usr/local/bin",
-                       LoginShell.path, env["PATH"] ?? "", "/usr/bin:/bin:/usr/sbin:/sbin"]
-            .filter { !$0.isEmpty }.joined(separator: ":")
-        process.environment = env
+        process.environment = WarmCLI.environment(for: exe)
         process.currentDirectoryURL = cwd
         let inPipe = Pipe(), outPipe = Pipe()
         process.standardInput = inPipe; process.standardOutput = outPipe; process.standardError = FileHandle.nullDevice

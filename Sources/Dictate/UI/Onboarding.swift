@@ -96,6 +96,19 @@ enum Pane {
     }
 }
 
+/// The AI Cleanup row's three ways to connect an AI.
+enum AIChoice: String, CaseIterable {
+    case plan, key, local
+
+    var title: String {
+        switch self {
+        case .plan: return "Claude or ChatGPT"
+        case .key: return "API key"
+        case .local: return "Free, on this Mac"
+        }
+    }
+}
+
 struct OnboardingView: View {
     let app: App
     @ObservedObject var setup: SetupStatus
@@ -106,14 +119,26 @@ struct OnboardingView: View {
     @State private var testResult: String?
     @State private var stuckFor = 0 // seconds both permissions have been on with no shortcut working
     @State private var spaceNeeded: Int64? // the last Download found less free space than this
+    @State private var signedIn: [Provider: Bool] = [:] // each installed CLI's sign-in, once known
+    @State private var signInChecked: [Provider: Date] = [:]
+    @State private var choice: AIChoice
+    @State private var changing = false // the chooser is open although an AI already works
+    @State private var keyDraft = "" // only until it is saved to the Keychain
+    @State private var askService = false
+    @State private var keyBusy = false
+    @State private var keyNote: String?
+    @State private var modelChoices: [String] = [] // the key's models, when none could be picked
+    @State private var priorProvider = Provider.claude // what was chosen before a key was tried
+    @State private var local: [APIService: [String]] = [:] // what Ollama and LM Studio list right now
     @FocusState private var tryFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let height: CGFloat
 
-    /// `height`: the window's; taller for a screenshot of the whole list.
-    init(app: App, setup: SetupStatus, height: CGFloat = 740) {
+    /// `height`: the window's; taller for a screenshot of the whole list. `aiChoice`: the AI row's first tab.
+    init(app: App, setup: SetupStatus, height: CGFloat = 740, aiChoice: AIChoice = .plan) {
         self.app = app
+        _choice = State(initialValue: aiChoice)
         self.setup = setup
         self.height = height
         _status = State(initialValue: Self.read(app)) // the real state from the first frame: no ○ → ✓ flash
@@ -177,6 +202,13 @@ struct OnboardingView: View {
         let s = Self.read(app)
         if s != status { status = s }
         stuckFor = s.needsRestart ? stuckFor + 1 : 0
+        // Sign-in is asked when a tool first shows up, then every 5 s until it is known to be signed in.
+        for p in Provider.allCases where p.isCLI {
+            guard s.installed.contains(p) else { if signedIn[p] != nil { signedIn[p] = nil; signInChecked[p] = nil }; continue }
+            guard signedIn[p] != true, Date().timeIntervalSince(signInChecked[p] ?? .distantPast) >= 5 else { continue }
+            signInChecked[p] = Date()
+            Task { signedIn[p] = await WarmCLI.signedIn(p) }
+        }
     }
 
     /// Also what Settings → Permissions shows.
@@ -197,6 +229,13 @@ struct OnboardingView: View {
 
     // MARK: Header and footer
 
+    /// Every required row is done (cleanup is optional).
+    private var finished: Bool {
+        let speech = setup.phase(store.settings.engine).map { $0 == .ready } ?? status.appleReady
+        return speech && status.mic == .authorized && status.accessibility && status.inputMonitoring && status.hotkey
+            && (!usesFn || status.fnDoesNothing != false)
+    }
+
     private var header: some View {
         HStack(spacing: 14) {
             // The app icon, drawn here: the menu-bar mark in white on the icon's coral (scripts/make-icon.swift).
@@ -209,13 +248,19 @@ struct OnboardingView: View {
                             in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text("Welcome to Dictate").font(.title2.weight(.semibold))
-                Text("Speak, and your words appear in the app you're using. Set these up once; each row ticks itself when it's done.")
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("Dictate has no Dock icon. It lives in the menu bar at the top of the screen, as a letter D with a small waveform inside.")
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(finished ? "You're set" : "Welcome to Dictate").font(.title2.weight(.semibold))
+                if finished {
+                    Text("Press \(dictateKey) in any app and speak. Dictate lives in the menu bar, as a letter D with a small waveform inside.")
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("Speak, and your words appear in the app you're using. Set these up once; each row ticks itself when it's done.")
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Dictate has no Dock icon. It lives in the menu bar at the top of the screen, as a letter D with a small waveform inside.")
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -230,9 +275,11 @@ struct OnboardingView: View {
             Spacer()
             Button("Tips and tricks") { app.openSettings(page: .tips) }
                 .controlSize(.large)
-            Button("Done") { app.onboardingWindow?.close() }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+            if finished {
+                Button("Done") { app.onboardingWindow?.close() }.buttonStyle(.borderedProminent).controlSize(.large)
+            } else {
+                Button("Done") { app.onboardingWindow?.close() }.buttonStyle(.bordered).controlSize(.large)
+            }
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
@@ -371,35 +418,42 @@ struct OnboardingView: View {
         app.downloadDictationModel()
     }
 
-    /// What cleanup can use: the API when it is chosen and ready, else the installed CLI (the chosen one, else the other).
+    /// What cleanup can use: the API when it is chosen and ready, else an installed CLI that isn't known to be
+    /// signed out (the chosen one, else the other).
     private var found: Provider? {
         let p = store.settings.provider
         if p == .api && store.settings.providerProblem == nil { return .api }
-        return status.installed.contains(p) ? p : status.installed.first
+        let usable = status.installed.filter { signedIn[$0] != false }
+        return usable.contains(p) ? p : usable.first
+    }
+
+    private func readyLine(_ p: Provider) -> String {
+        switch p {
+        case .claude: return "Claude, through your own login."
+        case .codex: return "ChatGPT (Codex), through your own login."
+        case .api:
+            switch store.settings.apiService {
+            case .ollama: return "Ollama, on this Mac."
+            case .lmstudio: return "LM Studio, on this Mac."
+            case .custom: return "Your own server."
+            case let s: return "\(s.label), with your key."
+            }
+        }
     }
 
     private var cleanup: some View {
-        Step("sparkles", "AI Cleanup", found != nil && store.settings.cleanupEnabled ? .done : .optional) {
+        let chooser = found == nil || changing
+        return Step("sparkles", "AI Cleanup", found != nil && store.settings.cleanupEnabled ? .done : .optional) {
             VStack(alignment: .leading, spacing: 6) {
-                if let found {
-                    if found == .api {
-                        Text("Using \(store.settings.apiService.label)")
-                        Text("Your dictated text is sent there with your own key, or stays on this Mac for a local model.")
-                    } else {
-                        Text("Found \(found == .claude ? "Claude Code" : "Codex")")
-                        Text("Your dictated text is sent to Claude or ChatGPT through your own login.")
-                    }
+                if let found, !changing {
+                    Text(readyLine(found))
                     HStack(spacing: 8) {
                         Button(testing ? "Testing…" : "Test") { test(found) }.disabled(testing)
+                        Button("Change…") { changing = true }
                         if let testResult { Text(testResult).foregroundStyle(.secondary) }
                     }
                 } else {
-                    Text("Optional: install Claude Code or Codex, sign in once in Terminal, and Dictate finds it here.")
-                    HStack(spacing: 12) {
-                        Link("Get Claude Code", destination: URL(string: "https://docs.anthropic.com/en/docs/claude-code/setup")!)
-                        Link("Get Codex", destination: URL(string: "https://github.com/openai/codex#quickstart")!)
-                    }
-                    Text("Or use an API key or a local model: Settings → AI Cleanup")
+                    chooserView
                 }
             }
         } control: {
@@ -413,6 +467,187 @@ struct OnboardingView: View {
                 .toggleStyle(.switch)
                 .labelsHidden()
             }
+        }
+        .task(id: chooser && choice == .local) { if chooser && choice == .local { await watchLocalServers() } }
+    }
+
+    @ViewBuilder private var chooserView: some View {
+        Text("Optional. Takes out the ums and fixes the punctuation, using an AI you already have.")
+        Picker("Connect with", selection: $choice) {
+            ForEach(AIChoice.allCases, id: \.self) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented).labelsHidden()
+        switch choice {
+        case .plan: planChoice
+        case .key: keyChoice
+        case .local: localChoice
+        }
+        if found != nil { Button("Back") { changing = false }.buttonStyle(.link).foregroundStyle(.tint) }
+    }
+
+    // Claude or ChatGPT: install and sign in through Terminal; this row notices when it's done.
+
+    private var planChoice: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach([Provider.claude, .codex], id: \.self) { p in
+                let installed = status.installed.contains(p)
+                HStack(spacing: 8) {
+                    Text(p == .claude ? "Claude" : "ChatGPT (Codex)").foregroundStyle(.primary)
+                    Text(!installed ? "Not installed" : signedIn[p] == false ? "Not signed in" : signedIn[p] == true ? "Signed in" : "Installed")
+                    Spacer(minLength: 8)
+                    if !installed {
+                        Button("Install…") { CLISetup.run(p, install: true) }
+                    } else if signedIn[p] == false {
+                        Button("Sign In…") { CLISetup.run(p, install: false) }
+                    } else {
+                        Button("Use") { use(p) }
+                    }
+                }
+            }
+            Note("Opens Terminal for the official install and sign-in. Needs a paid Claude or ChatGPT plan. This row updates by itself when you're done.")
+        }
+    }
+
+    private func use(_ p: Provider) {
+        var s = store.settings
+        s.provider = p
+        s.cleanupEnabled = true
+        store.settings = s
+        changing = false
+    }
+
+    // API key: detect the service, save the key, pick a cheap model, test, turn on.
+
+    private var keyChoice: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                SecureField("API key", text: $keyDraft, prompt: Text("Paste an API key"))
+                    .labelsHidden()
+                    .onSubmit { useKey(nil) }
+                    .onChange(of: keyDraft) { askService = false }
+                Button("Use Key") { useKey(nil) }
+                    .disabled(keyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || keyBusy)
+            }
+            if askService {
+                HStack(spacing: 8) {
+                    Text("Which service is this key for?")
+                    Picker("Service", selection: Binding<APIService?>(get: { nil }, set: { if let s = $0 { useKey(s) } })) {
+                        Text("Choose…").tag(APIService?.none)
+                        ForEach([APIService.openai, .anthropic, .gemini, .openrouter], id: \.self) { Text($0.label).tag(Optional($0)) }
+                    }
+                    .labelsHidden().fixedSize()
+                }
+            }
+            if keyBusy { Text("Checking the key…") } else if let keyNote { Text(keyNote) }
+            if !modelChoices.isEmpty {
+                Menu("Choose a Model") { ForEach(modelChoices, id: \.self) { m in Button(m) { pickKeyModel(m) } } }.fixedSize()
+            }
+            Note("From OpenAI, Anthropic, Google Gemini or OpenRouter. Saved in your Keychain.")
+            Button("Another service or a custom server…") { app.openSettings(page: .cleanup) }.buttonStyle(.link).foregroundStyle(.tint)
+        }
+    }
+
+    /// `service` nil: from the key's prefix, or ask. The key goes to the Keychain and only to that service's own address.
+    private func useKey(_ service: APIService?) {
+        let key = keyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty, !keyBusy else { return }
+        guard let service = service ?? APIService.detect(key: key) else { askService = true; return }
+        askService = false
+        Keychain.set(key, account: service.rawValue)
+        keyDraft = ""
+        keyNote = nil; modelChoices = []
+        var s = store.settings
+        if s.provider != .api { priorProvider = s.provider }
+        s.provider = .api; s.apiService = service; s.apiBaseURL = ""; s.apiModel = ""
+        store.settings = s
+        keyBusy = true
+        Task {
+            if !service.isAnthropic { // Anthropic's empty model means its recommended one
+                let ids = await APIRunner.models(APIRunner.config(store.settings))
+                guard let m = service.defaultModel(from: ids) else {
+                    keyBusy = false
+                    if ids.isEmpty { dropKey("That key didn't work, or \(service.label) couldn't be reached. Check it and paste it again.") }
+                    else { modelChoices = ids }
+                    return
+                }
+                store.settings.apiModel = m
+            }
+            await finishKey()
+        }
+    }
+
+    private func pickKeyModel(_ m: String) {
+        store.settings.apiModel = m
+        modelChoices = []
+        keyBusy = true
+        Task { await finishKey() }
+    }
+
+    /// Tests the saved key and model; cleanup turns on only when it works.
+    private func finishKey() async {
+        let result = await app.testProvider(.api)
+        keyBusy = false
+        if result == "Works ✓" {
+            store.settings.cleanupEnabled = true
+            changing = false
+        } else if result == AIReason.keyRejected.testWords {
+            dropKey(result)
+        } else { // the key may be fine (a timeout, no credit): it stays, off, with the reason beside Test
+            testResult = result
+            changing = false
+        }
+    }
+
+    /// A key that doesn't work isn't kept, and the row mustn't read as ready with it.
+    private func dropKey(_ note: String) {
+        Keychain.set("", account: store.settings.apiService.rawValue)
+        store.settings.provider = priorProvider
+        changing = true
+        keyNote = note
+    }
+
+    // Free, on this Mac: Ollama or LM Studio, found while this tab shows.
+
+    private var localChoice: some View {
+        let hit = [APIService.ollama, .lmstudio].first { !(local[$0] ?? []).isEmpty }
+        return VStack(alignment: .leading, spacing: 6) {
+            if let hit, let models = local[hit] {
+                HStack(spacing: 8) {
+                    Text("\(hit == .ollama ? "Ollama" : "LM Studio") is running.")
+                    Spacer(minLength: 8)
+                    if models.count == 1 {
+                        Button("Use \(models[0])") { useLocal(hit, models[0]) }.lineLimit(1)
+                    } else {
+                        Menu("Use a Model") { ForEach(models, id: \.self) { m in Button(m) { useLocal(hit, m) } } }.fixedSize()
+                    }
+                }
+            } else {
+                Text("Nothing is running yet. Install Ollama or LM Studio, download a model, and it appears here.")
+                HStack(spacing: 12) {
+                    Link("Get Ollama", destination: URL(string: "https://ollama.com/download")!).foregroundStyle(.tint)
+                    Link("Get LM Studio", destination: URL(string: "https://lmstudio.ai")!).foregroundStyle(.tint)
+                }
+            }
+            Note("Free, and your text never leaves this Mac. Slower than a cloud model.")
+        }
+    }
+
+    private func useLocal(_ service: APIService, _ model: String) {
+        var s = store.settings
+        s.provider = .api; s.apiService = service; s.apiBaseURL = ""; s.apiModel = model
+        s.cleanupEnabled = true
+        store.settings = s
+        changing = false
+    }
+
+    /// Asks both local servers for their models every 3 s while the tab shows (embedding models can't clean text).
+    private func watchLocalServers() async {
+        while !Task.isCancelled {
+            async let o = APIRunner.models(APIConfig(service: .ollama, baseURL: "", model: "", key: ""))
+            async let l = APIRunner.models(APIConfig(service: .lmstudio, baseURL: "", model: "", key: ""))
+            let (ollama, lmstudio) = await (o, l)
+            local = [.ollama: ollama.filter { !$0.contains("embed") }, .lmstudio: lmstudio.filter { !$0.contains("embed") }]
+            try? await Task.sleep(for: .seconds(3))
         }
     }
 

@@ -155,10 +155,36 @@ import Testing
     }
 
     @Test func serviceTable() {
-        #expect(APIService.allCases.filter(\.needsKey) == [.openai, .anthropic, .openrouter])
+        #expect(APIService.allCases.filter(\.needsKey) == [.openai, .anthropic, .gemini, .openrouter])
         #expect(APIService.allCases.filter { !$0.showsKey } == [.ollama, .lmstudio])
         #expect(APIService.allCases.filter(\.showsAddress) == [.ollama, .lmstudio, .custom])
         #expect(APIService.custom.defaultBaseURL.isEmpty)
         #expect(APIService.allCases.filter { !$0.defaultBaseURL.isEmpty }.allSatisfy { URL(string: $0.defaultBaseURL) != nil })
+    }
+
+    @Test func detectsServiceFromKey() {
+        #expect(APIService.detect(key: " sk-ant-api03-x ") == .anthropic)
+        #expect(APIService.detect(key: "sk-or-v1-x") == .openrouter)
+        #expect(APIService.detect(key: "AIzaSyX") == .gemini)
+        #expect(APIService.detect(key: "sk-proj-x") == .openai)
+        #expect(APIService.detect(key: "abc") == nil)
+    }
+
+    @Test func defaultModels() {
+        #expect(APIService.openai.defaultModel(from: ["gpt-5", "gpt-5-mini", "gpt-5.1-mini", "gpt-5-mini-audio", "o3-mini", "gpt-5-codex-mini"]) == "gpt-5.1-mini")
+        #expect(APIService.openai.defaultModel(from: ["gpt-5"]) == nil)
+        #expect(APIService.gemini.defaultModel(from: ["gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-image", "gemini-2.0-flash-exp", "gemini-2.0-flash"]) == "gemini-2.5-flash")
+        #expect(APIService.openrouter.defaultModel(from: ["openai/gpt-5-mini", "anthropic/claude-haiku-4", "anthropic/claude-haiku-5"]) == "anthropic/claude-haiku-5")
+        #expect(APIService.openrouter.defaultModel(from: ["openai/gpt-5-mini", "openai/gpt-5-mini-tts", "x/y"]) == "openai/gpt-5-mini")
+        #expect(APIService.openrouter.defaultModel(from: ["x/y"]) == nil)
+        #expect(APIService.anthropic.defaultModel(from: ["claude-haiku-5"]) == nil)
+        #expect(APIService.ollama.defaultModel(from: ["llama"]) == nil)
+    }
+
+    @Test func geminiAndModelPrefix() {
+        let g = APIService.gemini
+        #expect(g.needsKey && g.showsKey && !g.showsAddress)
+        #expect(g.defaultBaseURL == "https://generativelanguage.googleapis.com/v1beta/openai")
+        #expect(APIConfig.models(status: 200, body: body(#"{"data":[{"id":"models/gemini-flash"},{"id":"gpt-x"}]}"#)) == ["gemini-flash", "gpt-x"])
     }
 }

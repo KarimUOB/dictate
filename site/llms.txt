@@ -26,7 +26,7 @@ It is a small native Swift app of about 14 MB that lives in the menu bar. It is 
 - **Dictation in every app.** Tap the shortcut (fn by default) to start and again to finish, or hold it while speaking. The text is pasted at the cursor. Esc cancels.
 - **On-device transcription.** NVIDIA Parakeet (English, or 25 European languages with v3), Cohere Transcribe Nano (14 languages, including Arabic), or Apple's own on-device recogniser. It works with no internet.
 - **Optional AI clean-up.** Removes filler words, applies spoken self-corrections ("no wait, Thursday"), fixes punctuation, turns "new line" into a line break and a spoken list into a list. Off until the user turns it on.
-- **Bring your own AI.** OpenAI, Anthropic, OpenRouter or any OpenAI-compatible server with the user's own API key; a Claude Code or Codex login; or Ollama or LM Studio running on the Mac. API keys are stored in the macOS Keychain.
+- **Bring your own AI.** OpenAI, Anthropic, Google Gemini, OpenRouter or any OpenAI-compatible server with the user's own API key; a Claude Code or Codex login; or Ollama or LM Studio running on the Mac. API keys are stored in the macOS Keychain.
 - **A style per app.** Standard, Casual, Formal, Email or Code. Mail can get a ready-to-send email layout while a terminal gets commands exactly as spoken.
 - **Auto-send.** Presses Enter after pasting, in the apps and on the web addresses the user chooses. Useful for chat apps and AI assistants.
 - **Dictionary and snippets.** Teach it names and jargon, with aliases for what it mishears. Give long texts a short spoken trigger.
@@ -84,11 +84,11 @@ If the shortcut is fn, set System Settings → Keyboard → "Press 🌐 key to" 
 
 ## Setting up AI clean-up
 
-Settings → AI Cleanup → choose a provider → press Test → turn on "Clean up dictations with AI".
+The first-run setup window has an "AI Cleanup" row with three choices. The same options are in Settings → AI Cleanup.
 
-- **API key:** choose "API key or local model", pick OpenAI, Anthropic or OpenRouter, paste the key, pick a small fast model. Cost is usually a fraction of a cent per dictation.
-- **Local and free:** install Ollama or LM Studio, download a model there, then choose it in the same place.
-- **Claude Code or Codex:** sign in once in Terminal (`claude` or `codex login`); Dictate uses that login.
+- **Claude or ChatGPT plan:** click Install (or Sign In). Dictate opens Terminal, runs the official Claude Code or Codex installer and asks the user to sign in. The row ticks itself when that is done. Needs a paid Claude or ChatGPT plan.
+- **API key:** paste a key from OpenAI, Anthropic, Google Gemini or OpenRouter. Dictate recognises which service it is for, picks a small fast model and tests it. Cost is usually a fraction of a cent per dictation. Other OpenAI-compatible servers are set up in Settings.
+- **Free, on this Mac:** install Ollama or LM Studio and download a model. Dictate finds it while it is running.
 
 ## Things users often don't find
 

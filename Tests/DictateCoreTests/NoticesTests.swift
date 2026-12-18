@@ -38,3 +38,28 @@ import Testing
         #expect(!GlobeKey.conflicts(usageType: 2, usesFn: false))
     }
 }
+
+@Suite struct SignInTests {
+    @Test func claudeStatus() {
+        #expect(AIReason.signedIn(.claude, exitCode: 0, output: #"{"loggedIn": true, "authMethod": "oauth"}"#) == true)
+        #expect(AIReason.signedIn(.claude, exitCode: 1, output: #"{"loggedIn": false}"#) == false)
+        // A warning line before the JSON, as the tool prints when a sign-in is about to end.
+        #expect(AIReason.signedIn(.claude, exitCode: 0, output: "Warning: this sign-in ends soon.\n{\n  \"loggedIn\": true\n}") == true)
+        #expect(AIReason.signedIn(.claude, exitCode: 1, output: "boom") == nil)
+    }
+
+    @Test func codexStatus() {
+        #expect(AIReason.signedIn(.codex, exitCode: 0, output: "Logged in using ChatGPT") == true)
+        #expect(AIReason.signedIn(.codex, exitCode: 1, output: "Not logged in") == false)
+        #expect(AIReason.signedIn(.codex, exitCode: 2, output: "") == nil)
+        #expect(AIReason.signedIn(.api, exitCode: 0, output: "") == nil)
+    }
+
+    @Test func widerAuthErrors() {
+        for d in ["Not logged in", "Please run /login", "Invalid API key", "authentication_error", "Unauthorized"] {
+            #expect(AIReason.cli(d, tool: "Claude Code") == .notSignedIn(tool: "Claude Code"))
+        }
+        #expect(AIReason.cli("status 403", tool: "Codex") == .notSignedIn(tool: "Codex"))
+        #expect(AIReason.cli("rate limited", tool: "Codex") == nil)
+    }
+}

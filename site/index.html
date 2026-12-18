@@ -405,8 +405,8 @@
     (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(() => {
       tray.classList.add("copied");
       setTimeout(() => tray.classList.remove("copied"), 1300);
-      note("Copied. Paste it somewhere.", 2600);
-      said.textContent = "Dictate’s download link is on your clipboard. In the app, the same double-click copies your last dictation.";
+      note("Good boy. Now paste it.", 3000);
+      said.textContent = "That was Dictate\u2019s download link. Paste it into your browser\u2019s address bar. In the app, the same double-click copies your last dictation.";
     }, () => { said.textContent = "Your browser blocked the clipboard. In the app, a double-click here copies your last dictation."; });
   });
 

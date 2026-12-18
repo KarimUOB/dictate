@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// MARK: - Screenshots (hidden): `Dictate --screenshots <folder> [--history] [--ready]`
+// MARK: - Screenshots (hidden): `Dictate --screenshots <folder> [--history] [--ready] [--ai plan|key|local]`
 // Draws the setup window, each Settings page and the menu panel into PNG files, without showing a window or
 // starting the app (no shortcut, no models). For checking layouts and for the README and website.
 // The History page is only drawn with `--history`: it shows real dictations.
@@ -34,7 +34,8 @@ import SwiftUI
             print(name)
         }
 
-        shoot("setup", OnboardingView(app: app, setup: app.setup, height: 1500), nil)
+        let ai = args.firstIndex(of: "--ai").flatMap { $0 + 1 < args.count ? AIChoice(rawValue: args[$0 + 1]) : nil } ?? .plan
+        shoot("setup", OnboardingView(app: app, setup: app.setup, height: 1500, aiChoice: ai), nil)
         for page in SettingsPage.allCases where page != .history || args.contains("--history") {
             app.settingsNav.page = page
             shoot("settings-\(page)", SettingsRoot(app: app, nav: app.settingsNav), NSSize(width: 780, height: page == .tips ? 3300 : 1100)) // Tips is long
