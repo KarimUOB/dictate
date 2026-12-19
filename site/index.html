@@ -31,7 +31,7 @@
     --wrap: 66rem;
   }
   * { box-sizing: border-box; }
-  html { -webkit-text-size-adjust: 100%; background: var(--coal); }
+  html { -webkit-text-size-adjust: 100%; background: var(--coal); touch-action: manipulation; } /* no double-tap zoom: the page asks for a double tap, and a zoomed page slides sideways */
   body { margin: 0; color: var(--bone); font: 0.9375rem/1.75 var(--mono); background: radial-gradient(90rem 40rem at 50% -6rem, #2b2927 0%, var(--coal) 70%) no-repeat var(--coal); overflow-x: hidden; }
   /* Film grain over everything */
   body::after { content: ""; position: fixed; inset: 0; z-index: 50; pointer-events: none; opacity: 0.2; mix-blend-mode: overlay;
@@ -64,7 +64,7 @@
   .hero .needs { margin-top: 1rem; font-size: 0.8rem; }
 
   /* The scene: a Mac desktop you can poke. The wallpaper is the app's three bars, enormous and out of focus. */
-  .scene { position: relative; height: 36rem; margin-top: 4rem; font-family: var(--ui); }
+  .scene { position: relative; height: 36rem; margin: 4rem 0 5rem; font-family: var(--ui); }
   .wall { position: absolute; inset: 0; border-radius: 1.6rem; overflow: hidden; background: linear-gradient(160deg, #2a1230 0%, var(--dusk) 45%, #0b0710 100%); box-shadow: 0 0 0 1px rgba(255,255,255,0.08), 0 2.5rem 5rem rgba(0,0,0,0.55); }
   .beam { position: absolute; bottom: -18%; width: 15%; border-radius: 999px; filter: blur(26px); transform-origin: 50% 100%; }
   .beam:nth-child(1) { left: 6%;  height: 62%; background: linear-gradient(#ffb36b, #e8413c 55%, #7a1f4d); }
@@ -122,7 +122,8 @@
   .act.main, .act.on { background: rgba(255,255,255,0.93); box-shadow: 0 0.6rem 1.4rem rgba(0,0,0,0.35); color: #1b1420; }
   .act:disabled { opacity: 0.45; cursor: default; }
 
-  .under { max-width: 62ch; min-height: 3.5em; margin: 1.5rem auto 0; text-align: center; color: var(--ash); font-size: 0.82rem; }
+  /* What just happened, under the scene. It is inside the scene so that a phone can put it above the panel. */
+  .scene .under { position: absolute; top: 100%; left: 0; right: 0; max-width: 62ch; margin: 1.5rem auto 0; text-align: center; color: var(--ash); font: 0.82rem/1.75 var(--mono); }
 
   /* Four words */
   .four { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2.5rem; padding-top: 6.5rem; }
@@ -159,17 +160,20 @@
   }
   @media (max-width: 46rem) {
     .hero { padding-top: 2.5rem; }
-    /* Narrow: the window, the key and the panel stack, in that order */
-    .scene { height: auto; margin-top: 3rem; padding: 4.4rem 5% 1.6rem; display: flex; flex-direction: column; gap: 1.5rem; }
+    /* Narrow: one column, all the same width: the window, the buttons, what happened, then the panel */
+    .scene { height: auto; margin: 3rem 0 0; padding: 4.4rem 5% 1.6rem; display: flex; flex-direction: column; gap: 1.25rem; }
+    .beam { max-height: 34rem; } /* the scene is tall here: the glow stays behind the panel, the window sits on the dark */
     .menubar .clock { display: none; }
     .menubar { padding-right: 0.4rem; }
     .pill { left: 0.9rem; transform: none; max-width: calc(100% - 5.5rem); }
-    .window, .tryit, .panel { position: relative; inset: auto; width: 100%; }
-    .panel { width: min(18.5rem, 100%); margin: 0 auto; order: 1; }
+    .window, .tryit, .panel, .scene .under { position: relative; inset: auto; width: 100%; max-width: 22.5rem; margin: 0 auto; }
+    .panel { order: 1; }
+    .act { flex: 1 1 auto; justify-content: center; white-space: nowrap; }
+    .scene .under { min-height: 5.25em; color: rgba(255,255,255,0.72); }
     .split { grid-template-columns: 1fr; gap: 1.5rem; }
     .field { min-height: 6.5rem; }
     /* The comparison on a phone: each row's name on its own line, the three answers under it */
-    table { min-width: 0; }
+    table { min-width: 0; font-size: 0.8rem; } /* three columns must fit a 375 pt phone without sliding */
     thead tr, tbody tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 0.8rem; border-bottom: 1px solid var(--line); }
     thead td { display: none; }
     th, td { border: 0; padding: 0.3rem 0 0.8rem; }
@@ -237,9 +241,9 @@
         <button class="act main" id="play" type="button"><svg width="11" height="12" viewBox="0 0 11 12" aria-hidden="true"><path d="M1.6.3 10.300 5.200a.9.9 0 0 1 0 1.600L1.600 11.700A1 1 0 0 1 0 10.900V1.100A1 1 0 0 1 1.600.3Z"/></svg><span>Play an example</span></button>
         <button class="act" id="voice" type="button" hidden title="Uses your browser's speech recognition, which may send the audio to the browser's maker. The app never sends your voice anywhere."><svg width="11" height="15" viewBox="0 0 11 15" aria-hidden="true"><path d="M5.500 0A2.500 2.500 0 0 0 3 2.500v4.500a2.500 2.500 0 0 0 5 0V2.500A2.500 2.500 0 0 0 5.500 0ZM.8 6.200a.7.7 0 0 1 .7.7 4 4 0 0 0 8 0 .7.7 0 0 1 1.400 0 5.400 5.400 0 0 1-4.700 5.360V13.600h1.500a.7.7 0 0 1 0 1.400H3.300a.7.7 0 0 1 0-1.400h1.500v-1.340A5.400 5.400 0 0 1 .1 6.900a.7.7 0 0 1 .7-.7Z"/></svg><span>Use my own voice</span></button>
       </div>
-    </div>
 
-    <p class="under" id="said" aria-live="polite">Play an example. Then double-click the icon in the menu bar.</p>
+      <p class="under" id="said" aria-live="polite">Play an example. Then double-click the icon in the menu bar.</p>
+    </div>
   </section>
 
   <section class="four" aria-label="What Dictate is">
@@ -292,7 +296,7 @@
     <ol>
       <li><a href="https://github.com/KarimUOB/dictate/releases/latest/download/Dictate.zip">Download Dictate</a>, drag it into Applications and open it. macOS says it can&rsquo;t check the app: click Done.</li>
       <li>In System Settings, open Privacy &amp; Security and click Open Anyway. Only this once.</li>
-      <li>Follow the checklist: the microphone, two permissions and your language.</li>
+      <li>Follow the checklist: the microphone, two permissions and your language. The speech model is a one-time download, about 450 MB for English.</li>
     </ol>
   </section>
 </main>
@@ -325,6 +329,7 @@
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const wait = ms => new Promise(r => setTimeout(r, ms));
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const touch = matchMedia("(pointer: coarse)").matches, poke = touch ? "tap the icon in the menu bar twice" : "double-click the icon in the menu bar", pokeMe = touch ? "Tap me twice" : "Double-click me";
   // Browsers' speech services know en-US everywhere but not every English locale (en-AE is refused), so English is asked for as en-US.
   let lang = /^en\b/i.test(navigator.language || "en") ? "en-US" : navigator.language;
   let next = 0, skip = false, rec = null, onDevice = false, noteTimer = 0;
@@ -405,15 +410,18 @@
     if (scene.dataset.state === "listening") skip = true; // a second press finishes, as in the app
     else if (scene.dataset.state !== "cleaning") example();
   });
+  let intro = "Play an example. Then " + poke + ".";
   if (SR && !navigator.brave) { // Brave has the interface but no speech service behind it: listening always fails there
     voice.hidden = false;
-    said.textContent = "Play an example, or try it with your own voice. Then double-click the icon in the menu bar.";
+    intro = "Play an example, or try it with your own voice. Then " + poke + ".";
     voice.addEventListener("click", () => { rec ? rec.stop() : scene.dataset.state !== "cleaning" && listen(); });
     SR.available?.({ langs: [lang], processLocally: true }).then(a => { onDevice = a === "available"; }).catch(() => {});
   }
 
+  said.textContent = intro;
+
   // A phone can't install a Mac app: its button sends the page on (AirDrop, Messages) instead of downloading.
-  if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+  if (navigator.share && touch) {
     const get = document.querySelector(".hero .button");
     get.textContent = "Send this page to my Mac";
     get.addEventListener("click", e => { e.preventDefault(); navigator.share({ title: "Dictate", url: location.href }).catch(() => {}); });
@@ -421,15 +429,18 @@
 
   // The menu-bar icon: in the app a double-click copies your latest dictation. Here it copies the download link.
   const tray = $("tray"), link = "https://github.com/KarimUOB/dictate/releases/latest/download/Dictate.zip";
-  let nudge = 0;
+  let nudge = 0, tapped = 0;
+  tray.title = pokeMe;
   tray.addEventListener("click", e => {
     clearTimeout(nudge);
-    if (e.detail === 1) { nudge = setTimeout(() => note("Double-click me", 1600), 280); return; }
+    const second = e.detail > 1 || e.timeStamp - tapped < 450; // a phone's taps don't count themselves
+    tapped = second ? 0 : e.timeStamp;
+    if (!second) { nudge = setTimeout(() => note(pokeMe, 1600), 450); return; }
     (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(() => {
       tray.classList.add("copied");
       setTimeout(() => tray.classList.remove("copied"), 1300);
       note("Good boy. Now paste it.", 3000);
-      said.textContent = "That was Dictate\u2019s download link. Paste it into your browser\u2019s address bar. In the app, the same double-click copies your last dictation.";
+      said.textContent = "That was Dictate\u2019s download link. Paste it into your browser\u2019s address bar. In the app, the same double-click on the menu-bar icon copies your last dictation.";
     }, () => { said.textContent = "Your browser blocked the clipboard. In the app, a double-click here copies your last dictation."; });
   });
 
