@@ -76,6 +76,8 @@ extension App {
     /// A shortcut's trigger went down (`b` nil: it isn't one). Returns whether the event is the shortcut's.
     func press(_ t: Trigger, _ b: ShortcutBinding?, at now: TimeInterval) -> Bool {
         guard let b else { return false }
+        // Cancel with nothing to cancel: a key goes through to the front app like any other (a mouse button is just ignored).
+        if b.action == .cancel, jobs.isEmpty, t.keyCode != nil { typedSincePaste = true; return false }
         // Down while already down (fn or a mouse button; a held key's repeats never get here): its up was
         // missed, e.g. while the tap was disabled. End that press first.
         if held[t] != nil { _ = release(t, at: now) }

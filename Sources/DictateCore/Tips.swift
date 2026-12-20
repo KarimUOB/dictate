@@ -49,6 +49,8 @@ public enum Tips {
             "Add a Paste last shortcut to paste your latest dictation once more."),
         Tip(.shortcuts, "arrow.uturn.backward.circle", "Take it back",
             "Add an Undo last dictation shortcut to remove what was just pasted."),
+        Tip(.shortcuts, "paperplane", "Send with a mouse button",
+            "Give Press Enter a mouse button: dictate with one button, send with the other."),
         Tip(.shortcuts, "timer", "One for short, one for long",
             "Set one shortcut to Hold for quick phrases and another to Tap for long dictations."),
 

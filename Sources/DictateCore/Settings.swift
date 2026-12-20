@@ -14,7 +14,7 @@ public enum Effort: String, Codable, CaseIterable, Sendable { case low, medium, 
 public enum Style: String, Codable, CaseIterable, Sendable { case standard, casual, formal, email, code }
 /// `auto` = the notch if the screen has one, else the top.
 public enum PillPosition: String, Codable, CaseIterable, Sendable { case auto, top, bottom }
-public enum Action: String, Codable, CaseIterable, Sendable { case dictate, dictateArabic, edit, translate, pasteLast, undoLast }
+public enum Action: String, Codable, CaseIterable, Sendable { case dictate, dictateArabic, edit, translate, pasteLast, undoLast, copyLast, cancel, pressEnter }
 /// `mouse(button:)` is the 0-based button number, so 3 = mouse 4.
 public enum Trigger: Codable, Hashable, Sendable { case fn, key(code: Int, modifiers: UInt64), mouse(button: Int) }
 public enum PressMode: String, Codable, CaseIterable, Sendable { case tap, hold, both }

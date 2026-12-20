@@ -21,23 +21,26 @@ enum AXContext {
     /// selected or the field is a password field.
     static func selectedText(pid: pid_t) async -> String? { await onQueue { selectedNow(pid) } }
 
-    /// The character left of the cursor (or of the selection) in the focused element, for `Spacing`. nil
-    /// at the start of the text, when it can't be read, and in a password field or one of unknown role.
-    /// `electron` false: an Electron app's accessibility tree isn't switched on for this.
-    static func characterBeforeCursor(pid: pid_t, electron: Bool) async -> Character? {
-        await onQueue { characterBeforeNow(pid, electron) }
+    /// Up to 8 UTF-16 units of text left of the cursor (or of the selection) in the focused element, for
+    /// `Spacing`. nil at the start of the text, when it can't be read, and in a password field or one of
+    /// unknown role. `electron` false: an Electron app's accessibility tree isn't switched on for this.
+    static func textBeforeCursor(pid: pid_t, electron: Bool) async -> String? {
+        await onQueue { textBeforeNow(pid, electron) }
     }
 
-    private static func characterBeforeNow(_ pid: pid_t, _ electron: Bool) -> Character? {
+    private static func textBeforeNow(_ pid: pid_t, _ electron: Bool) -> String? {
         guard let e = focusedElement(pid, electron: electron), let field = kind(e),
               ContextSanitizer.mayRead(role: field.role, subrole: field.subrole),
               let location = selectedRange(e)?.location, location > 0 else { return nil }
-        var ref: CFTypeRef?, range = CFRange(location: location - 1, length: 1)
+        let start = max(0, location - 8)
+        var ref: CFTypeRef?, range = CFRange(location: start, length: location - start)
         if let param = AXValueCreate(.cfRange, &range),
            AXUIElementCopyParameterizedAttributeValue(e, kAXStringForRangeParameterizedAttribute as CFString, param, &ref) == .success,
-           let s = ref as? String, let c = s.last { return c }
+           let s = ref as? String, !s.isEmpty { return s }
         guard let value = string(e, kAXValueAttribute) as NSString?, location <= value.length else { return nil }
-        return value.substring(with: value.rangeOfComposedCharacterSequence(at: location - 1)).last
+        // Start on a composed character's edge, so the tail never begins in the middle of one.
+        let from = value.rangeOfComposedCharacterSequence(at: start).location
+        return value.substring(with: NSRange(location: from, length: location - from))
     }
 
     private static func onQueue<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {

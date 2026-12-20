@@ -65,6 +65,20 @@ import Testing
         #expect(Spacing.joined("And then", after: nil, isName: { _ in false }) == "And then")
     }
 
+    @Test func lookingBackPastSpaces() {
+        func j(_ text: String, _ tail: String?) -> String { Spacing.joined(text, after: tail, isName: { _ in false }) }
+        #expect(j("And then", "hello ") == "and then")
+        #expect(j("And then", "hello") == " and then")
+        #expect(j("And then", "Done. ") == "And then")
+        #expect(j("And then", "hello\n") == "And then")
+        #expect(j("And then", "hello\n  ") == "And then")
+        #expect(j("And then", "        ") == "And then")
+        #expect(j("And", "hello\t") == "and")
+        #expect(j("And", "hello\u{00A0}") == "and")
+        #expect(j("And", "") == "And")
+        #expect(j("And", nil) == "And")
+    }
+
     @Test func theNameCheckGetsTheFirstWord() {
         var asked: [String] = []
         _ = Spacing.lowercasesFirst(after: "e", text: "Dogs' bone", isName: { asked.append($0); return false })

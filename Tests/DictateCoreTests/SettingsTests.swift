@@ -85,6 +85,17 @@ import Testing
         #expect(try Settings.fromFile(data) == s)
     }
 
+    @Test func shortcutActionsDecodeOldAndNew() throws {
+        for (raw, action) in [("pasteLast", Action.pasteLast), ("undoLast", .undoLast), ("copyLast", .copyLast),
+                              ("cancel", .cancel), ("pressEnter", .pressEnter)] {
+            let json = Data(#"{"trigger":{"fn":{}},"action":"\#(raw)","mode":"tap"}"#.utf8)
+            #expect(try JSONDecoder().decode(ShortcutBinding.self, from: json).action == action)
+        }
+        var s = Settings.defaults
+        s.shortcuts = [.init(trigger: .mouse(button: 4), action: .pressEnter, mode: .tap)]
+        #expect(try Settings.fromFile(s.fileData()) == s)
+    }
+
     @Test func roundTripKeepsEveryField() throws {
         var s = Settings.defaults
         s.shortcuts = [.init(trigger: .key(code: 49, modifiers: 1 << 20), action: .translate, mode: .hold),

@@ -34,9 +34,12 @@ public enum Spacing {
             && !keepsCapital.contains(word.lowercased()) && !isName(word)
     }
 
-    /// `text` as it should be pasted after `before`: lower-cased first letter if `lowercasesFirst`, then a leading space if `needsLeadingSpace`.
-    public static func joined(_ text: String, after before: Character?, isName: (String) -> Bool) -> String {
-        let body = lowercasesFirst(after: before, text: text, isName: isName) ? text.prefix(1).lowercased() + text.dropFirst() : text
-        return needsLeadingSpace(after: before, text: text) ? " " + body : body
+    /// `text` as it should be pasted after `tail`, the few characters left of the cursor (nil = unknown): lower-cased
+    /// first letter if `lowercasesFirst`, then a leading space if `needsLeadingSpace`. The space decision looks at
+    /// the last character; the lower-case one at the last that is not a space or tab, so "hello " + "And" is "and".
+    public static func joined(_ text: String, after tail: String?, isName: (String) -> Bool) -> String {
+        let word = tail?.last { !" \t\u{00A0}".contains($0) }
+        let body = lowercasesFirst(after: word, text: text, isName: isName) ? text.prefix(1).lowercased() + text.dropFirst() : text
+        return needsLeadingSpace(after: tail?.last, text: text) ? " " + body : body
     }
 }

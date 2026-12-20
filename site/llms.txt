@@ -98,7 +98,7 @@ The first-run setup window has an "AI Cleanup" row with three choices. The same 
 - Esc, or the ✕ on the pill, cancels a dictation.
 - After pasting, Dictate puts back whatever was on the clipboard before.
 - A shortcut can be a mouse side button.
-- Shortcuts can also be added for Edit selection, Translate, Paste last, Undo last dictation and Dictate in Arabic.
+- Shortcuts can also be added for Edit selection, Translate, Paste last, Copy last, Undo last dictation, Cancel, Press Enter and Dictate in Arabic.
 - A dictation pasted after existing text gets its space, and one that continues a sentence starts in lower case.
 - A recording left running stops by itself after a few minutes of silence (the time is a setting) and keeps what was said in History.
 - Right-click a dictation in the panel's History to add a word to the dictionary or copy the raw transcript.

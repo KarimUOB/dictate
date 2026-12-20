@@ -53,7 +53,7 @@ extension App {
         }
         var text = text
         if spacing {
-            let before = await AXContext.characterBeforeCursor(pid: t.pid, electron: Store.shared.settings.useContext)
+            let before = await AXContext.textBeforeCursor(pid: t.pid, electron: Store.shared.settings.useContext)
             let joined = Spacing.joined(text, after: before, isName: { isName($0, in: text) })
             let spaced = joined.first == " " && text.first != " "
             if spaced { log("leading space added") }
@@ -96,14 +96,17 @@ extension App {
     }
 }
 
-/// Whether `word`, the first word of `text`, is a name that keeps its capital: the first word of a dictionary
-/// term, or one Apple's language model tags as a person, place or organisation.
+/// Whether `word`, the first word of `text`, keeps its capital: the first word of a dictionary term, a noun
+/// Apple's language model tags as a person, place or organisation ("Hi" is tagged as a place, Hawaii, but
+/// is no noun), or a word the model doesn't know at all ("Dubai", "Google"), which is most likely a name.
 private func isName(_ word: String, in text: String) -> Bool {
     if WordDictionary.shared.entries.contains(where: { $0.term.split(separator: " ").first?.lowercased() == word.lowercased() }) { return true }
-    let tagger = NLTagger(tagSchemes: [.nameType])
+    let tagger = NLTagger(tagSchemes: [.nameType, .lexicalClass])
     tagger.string = text
-    let tag = tagger.tag(at: text.startIndex, unit: .word, scheme: .nameType).0
-    return tag == .personalName || tag == .placeName || tag == .organizationName
+    let name = tagger.tag(at: text.startIndex, unit: .word, scheme: .nameType).0
+    let kind = tagger.tag(at: text.startIndex, unit: .word, scheme: .lexicalClass).0
+    if kind == .otherWord { return true }
+    return kind == .noun && (name == .personalName || name == .placeName || name == .organizationName)
 }
 
 /// The address of the browser's front tab. Blocks; never call on the main thread.

@@ -551,6 +551,9 @@ struct Job {
         switch action {
         case .pasteLast: pasteLast()
         case .undoLast: undoLast()
+        case .copyLast: copyLatest()
+        case .cancel: if !jobs.isEmpty { cancelShown() }
+        case .pressEnter: pressEnter()
         case .edit, .translate: startAIAction(action, heldBy: heldBy)
         case .dictate, .dictateArabic:
             if isRecording {
@@ -607,6 +610,21 @@ struct Job {
             guard let text = self.history.items.first?.text else { Sounds.beep(); self.say("Nothing to paste yet"); return }
             await self.closePanelBeforePaste()
             self.noticeIfCopied(await Paster.paste(text, enter: false, typingFallback: Store.shared.settings.typingFallback))
+        }
+    }
+
+    /// Sends what was dictated without the keyboard. A dictation in progress (recording, transcribing or
+    /// cleaning) gets Enter after its paste, and a recording is stopped; with none, Return goes to the front app now.
+    func pressEnter() {
+        if let i = jobs.indices.last {
+            if case .edit = jobs[i].kind { Sounds.beep(); return } // an edit replaces a selection: nothing to send
+            guard jobs[i].target.pid != getpid() else { return } // never Enter into Dictate's own windows
+            jobs[i].target.autoSend = true
+            log("press enter (after paste)")
+            if jobs[i].stage == .recording { finishRecording() }
+        } else if NSWorkspace.shared.frontmostApplication?.processIdentifier != getpid() {
+            log("press enter")
+            Paster.key(36) // Return
         }
     }
 
