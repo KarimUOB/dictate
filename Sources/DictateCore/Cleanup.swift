@@ -74,11 +74,108 @@ public enum CLIInvocation {
 
     /// One `codex exec` run: the whole prompt comes from stdin ("-"), events come back as JSON lines.
     /// Read-only sandbox, no shell tool, no user config or rules, no saved session, no git repo needed.
-    /// Codex reads stdin to its end before starting, so it can't be kept warm.
+    /// Codex reads stdin to its end before starting, so it can't wait for input: this is the fallback for
+    /// `CodexRPC`, the long-lived `codex app-server` that is used first.
     public static func codex(model: String, effort: Effort) -> [String] {
         ["exec", "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules",
          "--sandbox", "read-only", "--disable", "shell_tool", "-c", "model_reasoning_effort=\(effort.rawValue)"]
             + (model.isEmpty || model == ModelCatalog.codexOwnChoice ? [] : ["-m", model]) + ["-"]
+    }
+}
+
+/// `codex app-server`: one long-lived process speaking JSON-RPC, one JSON object per line. Experimental in
+/// Codex, so `CLIInvocation.codex` stays as the fallback. Builders return one line ending in "\n".
+public enum CodexRPC {
+    /// No shell tool, none of the user's MCP servers and no AGENTS.md instructions; stdio is the default transport.
+    public static let launchArguments = ["app-server", "--disable", "shell_tool", "-c", "mcp_servers={}", "-c", "project_doc_max_bytes=0"]
+
+    public static func initialize(id: Int, version: String) -> Data {
+        request("initialize", id, ["clientInfo": ["name": "dictate", "title": "Dictate", "version": version]])
+    }
+    public static let initialized = line(["method": "initialized"])
+    /// Its answer is ignored: it only opens the network connection early, without using model quota.
+    public static func rateLimitsRead(id: Int) -> Data { request("account/rateLimits/read", id, nil) }
+
+    /// `systemPrompt` is the real system prompt here; no `model` for "" or Codex's own choice.
+    public static func threadStart(id: Int, model: String, systemPrompt: String, cwd: String) -> Data {
+        var p: [String: Any] = ["sandbox": "read-only", "approvalPolicy": "never", "ephemeral": true,
+                                "cwd": cwd, "baseInstructions": systemPrompt]
+        if !model.isEmpty && model != ModelCatalog.codexOwnChoice { p["model"] = model }
+        return request("thread/start", id, p)
+    }
+    public static func turnStart(id: Int, threadID: String, message: String, effort: Effort) -> Data {
+        request("turn/start", id, ["threadId": threadID, "input": [["type": "text", "text": message]], "effort": effort.rawValue])
+    }
+    public static func interrupt(id: Int, threadID: String, turnID: String) -> Data {
+        request("turn/interrupt", id, ["threadId": threadID, "turnId": turnID])
+    }
+    /// Lets the server drop a finished thread from memory.
+    public static func unsubscribe(id: Int, threadID: String) -> Data { request("thread/unsubscribe", id, ["threadId": threadID]) }
+    /// The answer to a request from the server (an approval): `idJSON` is its id as it came.
+    public static func notSupported(idJSON: Data) -> Data {
+        Data(#"{"id":"#.utf8) + idJSON + Data(#","error":{"code":-32601,"message":"not supported"}}"#.utf8) + Data([10])
+    }
+
+    public enum Event: Equatable {
+        case response(id: Int, threadID: String?, turnID: String?, failed: Bool)
+        case agentMessage(threadID: String, text: String)
+        case turnEnded(threadID: String, status: TurnStatus, errorCode: String?)
+        case error(threadID: String, code: String?)
+        case serverRequest(idJSON: Data)
+        case other
+    }
+    public enum TurnStatus: Equatable { case completed, failed, interrupted }
+
+    /// One line from the server. Anything unexpected is `.other`.
+    public static func parse(_ line: Data) -> Event {
+        guard let j = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return .other }
+        let method = j["method"] as? String
+        if let id = j["id"], method != nil {
+            guard let d = try? JSONSerialization.data(withJSONObject: id, options: .fragmentsAllowed) else { return .other }
+            return .serverRequest(idJSON: d)
+        }
+        if let id = j["id"] as? Int {
+            let r = j["result"] as? [String: Any]
+            return .response(id: id, threadID: (r?["thread"] as? [String: Any])?["id"] as? String,
+                             turnID: (r?["turn"] as? [String: Any])?["id"] as? String, failed: j["error"] != nil)
+        }
+        let p = j["params"] as? [String: Any] ?? [:]
+        guard let thread = p["threadId"] as? String else { return .other }
+        switch method {
+        case "item/completed":
+            guard let item = p["item"] as? [String: Any], item["type"] as? String == "agentMessage",
+                  let text = item["text"] as? String else { return .other }
+            return .agentMessage(threadID: thread, text: text)
+        case "error":
+            return .error(threadID: thread, code: (p["error"] as? [String: Any])?["codexErrorInfo"] as? String) // an object = unknown
+        case "turn/completed":
+            let turn = p["turn"] as? [String: Any]
+            let status: TurnStatus = turn?["status"] as? String == "completed" ? .completed
+                : turn?["status"] as? String == "interrupted" ? .interrupted : .failed
+            return .turnEnded(threadID: thread, status: status,
+                              errorCode: (turn?["error"] as? [String: Any])?["codexErrorInfo"] as? String)
+        default: return .other
+        }
+    }
+
+    /// A fixed tag for an error code, never the server's text. Same tags as the `codex exec` path.
+    public static func failureKind(errorCode: String?) -> String? {
+        switch errorCode {
+        case "modelNotFound": return "model not supported"
+        case "unauthorized": return "status 401"
+        case "usageLimitExceeded", "rateLimitExceeded": return "usage limit"
+        default: return nil
+        }
+    }
+
+    private static func request(_ method: String, _ id: Int, _ params: [String: Any]?) -> Data {
+        var o: [String: Any] = ["method": method, "id": id]
+        o["params"] = params
+        return line(o)
+    }
+
+    private static func line(_ o: [String: Any]) -> Data {
+        ((try? JSONSerialization.data(withJSONObject: o, options: .sortedKeys)) ?? Data()) + Data([10])
     }
 }
 

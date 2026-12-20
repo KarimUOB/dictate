@@ -1,3 +1,4 @@
+import Foundation
 import DictateCore
 import Testing
 
@@ -114,5 +115,91 @@ import Testing
         #expect(Settings.defaults.codexModel == "gpt-6-luna")
         #expect(Settings.defaults.claudeEffort == ModelCatalog.recommendedEffort(.claude))
         #expect(Settings.defaults.codexEffort == ModelCatalog.recommendedEffort(.codex))
+    }
+
+    // MARK: Codex app-server
+
+    private func object(_ d: Data) -> [String: Any] {
+        #expect(d.last == 10)
+        return (try? JSONSerialization.jsonObject(with: d) as? [String: Any]) ?? [:]
+    }
+
+    @Test func codexRPCBuildersMakeOneJSONLine() {
+        #expect(CodexRPC.launchArguments.first == "app-server")
+        #expect(CodexRPC.launchArguments.contains("shell_tool"))
+        let i = object(CodexRPC.initialize(id: 1, version: "0.9.1"))
+        #expect(i["method"] as? String == "initialize" && i["id"] as? Int == 1)
+        #expect(((i["params"] as? [String: Any])?["clientInfo"] as? [String: String])?["name"] == "dictate")
+        let n = object(CodexRPC.initialized)
+        #expect(n["method"] as? String == "initialized" && n["id"] == nil)
+        #expect(object(CodexRPC.rateLimitsRead(id: 2))["method"] as? String == "account/rateLimits/read")
+        let t = object(CodexRPC.turnStart(id: 4, threadID: "T1", message: "hi\n\"x\"", effort: .high))["params"] as? [String: Any]
+        #expect(t?["threadId"] as? String == "T1" && t?["effort"] as? String == "high")
+        #expect((t?["input"] as? [[String: String]])?.first == ["type": "text", "text": "hi\n\"x\""])
+        let x = object(CodexRPC.interrupt(id: 5, threadID: "T1", turnID: "U1"))["params"] as? [String: String]
+        #expect(x == ["threadId": "T1", "turnId": "U1"])
+        #expect((object(CodexRPC.unsubscribe(id: 6, threadID: "T1"))["params"] as? [String: String]) == ["threadId": "T1"])
+    }
+
+    @Test func codexThreadStartOmitsTheModelForEmptyAndOwnChoice() {
+        let p = object(CodexRPC.threadStart(id: 2, model: "gpt-6-luna", systemPrompt: "P", cwd: "/c"))["params"] as? [String: Any]
+        #expect(p?["model"] as? String == "gpt-6-luna")
+        #expect(p?["baseInstructions"] as? String == "P" && p?["cwd"] as? String == "/c")
+        #expect(p?["sandbox"] as? String == "read-only" && p?["approvalPolicy"] as? String == "never")
+        #expect(p?["ephemeral"] as? Bool == true)
+        for m in ["", ModelCatalog.codexOwnChoice] {
+            let q = object(CodexRPC.threadStart(id: 2, model: m, systemPrompt: "P", cwd: "/c"))["params"] as? [String: Any]
+            #expect(q?["model"] == nil)
+        }
+    }
+
+    @Test func codexNotSupportedRepliesWithTheSameId() {
+        let n = object(CodexRPC.notSupported(idJSON: Data("7".utf8)))
+        #expect(n["id"] as? Int == 7 && (n["error"] as? [String: Any])?["code"] as? Int == -32601)
+        let s = object(CodexRPC.notSupported(idJSON: Data(#""abc""#.utf8)))
+        #expect(s["id"] as? String == "abc")
+    }
+
+    @Test func codexParseReadsResponses() {
+        #expect(CodexRPC.parse(Data(#"{"id":2,"result":{"thread":{"id":"T1"},"model":"gpt-6-luna"}}"#.utf8))
+                == .response(id: 2, threadID: "T1", turnID: nil, failed: false))
+        #expect(CodexRPC.parse(Data(#"{"id":3,"result":{"turn":{"id":"U1","status":"inProgress"}}}"#.utf8))
+                == .response(id: 3, threadID: nil, turnID: "U1", failed: false))
+        #expect(CodexRPC.parse(Data(#"{"id":3,"error":{"code":-32600,"message":"x"}}"#.utf8))
+                == .response(id: 3, threadID: nil, turnID: nil, failed: true))
+    }
+
+    @Test func codexParseReadsNotifications() {
+        let err = #"{"method":"error","params":{"error":{"message":"The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account.","codexErrorInfo":"modelNotFound","additionalDetails":null},"willRetry":false,"threadId":"T1","turnId":"U1"}}"#
+        #expect(CodexRPC.parse(Data(err.utf8)) == .error(threadID: "T1", code: "modelNotFound"))
+        let objectCode = #"{"method":"error","params":{"error":{"message":"m","codexErrorInfo":{"httpConnectionFailed":{}}},"threadId":"T1"}}"#
+        #expect(CodexRPC.parse(Data(objectCode.utf8)) == .error(threadID: "T1", code: nil))
+        let failed = #"{"method":"turn/completed","params":{"threadId":"T1","turn":{"id":"U1","status":"failed","error":{"message":"x","codexErrorInfo":"modelNotFound"}}}}"#
+        #expect(CodexRPC.parse(Data(failed.utf8)) == .turnEnded(threadID: "T1", status: .failed, errorCode: "modelNotFound"))
+        let done = #"{"method":"turn/completed","params":{"threadId":"T1","turn":{"id":"U1","status":"completed"}}}"#
+        #expect(CodexRPC.parse(Data(done.utf8)) == .turnEnded(threadID: "T1", status: .completed, errorCode: nil))
+        let stopped = #"{"method":"turn/completed","params":{"threadId":"T1","turn":{"id":"U1","status":"interrupted"}}}"#
+        #expect(CodexRPC.parse(Data(stopped.utf8)) == .turnEnded(threadID: "T1", status: .interrupted, errorCode: nil))
+        let msg = #"{"method":"item/completed","params":{"threadId":"T1","turnId":"U1","item":{"type":"agentMessage","id":"i","text":"Hello."}}}"#
+        #expect(CodexRPC.parse(Data(msg.utf8)) == .agentMessage(threadID: "T1", text: "Hello."))
+        let other = #"{"method":"item/completed","params":{"threadId":"T1","item":{"type":"reasoning","id":"i"}}}"#
+        #expect(CodexRPC.parse(Data(other.utf8)) == .other)
+        #expect(CodexRPC.parse(Data(#"{"method":"thread/tokenUsage/updated","params":{"threadId":"T1"}}"#.utf8)) == .other)
+        #expect(CodexRPC.parse(Data("not json".utf8)) == .other)
+    }
+
+    @Test func codexParseSeesServerRequests() {
+        #expect(CodexRPC.parse(Data(#"{"id":9,"method":"item/commandExecution/requestApproval","params":{}}"#.utf8))
+                == .serverRequest(idJSON: Data("9".utf8)))
+        #expect(CodexRPC.parse(Data(#"{"id":"a-1","method":"x","params":{}}"#.utf8)) == .serverRequest(idJSON: Data(#""a-1""#.utf8)))
+    }
+
+    @Test func codexFailureKindsAreFixedTags() {
+        #expect(CodexRPC.failureKind(errorCode: "modelNotFound") == "model not supported")
+        #expect(CodexRPC.failureKind(errorCode: "unauthorized") == "status 401")
+        #expect(CodexRPC.failureKind(errorCode: "usageLimitExceeded") == "usage limit")
+        #expect(CodexRPC.failureKind(errorCode: "rateLimitExceeded") == "usage limit")
+        #expect(CodexRPC.failureKind(errorCode: "other") == nil)
+        #expect(CodexRPC.failureKind(errorCode: nil) == nil)
     }
 }

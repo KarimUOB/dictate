@@ -15,6 +15,7 @@ import Testing
         #expect(AIReason.cli("error_during_execution status 401", tool: "Codex") == .notSignedIn(tool: "Codex"))
         #expect(AIReason.cli("status 500", tool: "Codex") == nil)
         #expect(AIReason.cli("model not supported", tool: "Codex") == .modelNotFound)
+        #expect(AIReason.cli("usage limit", tool: "Codex") == .outOfCredit)
         #expect(AIReason.cli(nil, tool: "Codex") == nil)
     }
 

@@ -6,6 +6,7 @@ AppLogger.minimumLevel = .warning
 AppLogger.mirrorsToConsole = false
 
 if CommandLine.arguments.contains("--ab") { ABHarness.main(CommandLine.arguments) } // never returns
+if CommandLine.arguments.contains("--time-cleanup") { TimeCleanup.main(CommandLine.arguments) } // never returns
 if CommandLine.arguments.contains("--screenshots") { MainActor.assumeIsolated { Screenshots.main(CommandLine.arguments) } } // never returns
 
 MainActor.assumeIsolated { // top-level code runs on the main thread

@@ -19,6 +19,7 @@ public enum AIReason: Equatable, Sendable {
     /// A CLI's error text ("... status 401"): its auth failure, or a model it won't run.
     public static func cli(_ detail: String?, tool: String) -> AIReason? {
         if detail == "model not supported" { return .modelNotFound } // Codex: not on the signed-in ChatGPT plan
+        if detail == "usage limit" { return .outOfCredit } // Codex: the plan's usage or rate limit
         guard let d = detail?.lowercased(), d.contains("status 401") || d.contains("status 403")
                 || ["not logged in", "/login", "invalid api key", "authentication_error", "unauthorized"].contains(where: d.contains) else { return nil }
         return .notSignedIn(tool: tool)

@@ -99,7 +99,7 @@ The setup window has an **AI Cleanup** row that does this for you: install or si
 
 - **An API key.** Choose "API key or local model", pick OpenAI, Anthropic, Google Gemini or OpenRouter, and paste your key. Pick a model from the list (a small, fast one is plenty). You pay the service for what you use, usually a fraction of a cent per dictation.
 - **A model on your Mac, free and private.** Install [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai), download a model in it, then choose it under "API key or local model". Nothing leaves your Mac.
-- **Claude Code or Codex.** If you use [Claude Code](https://github.com/anthropics/claude-code) or [Codex](https://github.com/openai/codex) with a paid Claude or ChatGPT plan, sign in once in Terminal (`claude` or `codex login`) and Dictate uses that login. It looks for the tool in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `~/.claude/local`, `~/.bun/bin`, `~/.npm-global/bin` and your login shell's `PATH`.
+- **Claude Code or Codex.** If you use [Claude Code](https://github.com/anthropics/claude-code) or [Codex](https://github.com/openai/codex) with a Claude plan or a ChatGPT account (Codex also runs on ChatGPT's free plan, within its monthly limit), sign in once in Terminal (`claude` or `codex login`) and Dictate uses that login. It looks for the tool in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `~/.claude/local`, `~/.bun/bin`, `~/.npm-global/bin` and your login shell's `PATH`.
 - **Another server.** "Other (OpenAI-compatible)" takes any address that speaks the OpenAI chat format.
 
 Short, clean dictations (six words or fewer) are pasted straight away without AI. If cleanup fails or takes too long, the plain transcript is pasted and the pill says why.
