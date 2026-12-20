@@ -229,9 +229,9 @@ final class IslandPanel: NSPanel {
         }
     }
 
-    /// A short line in the pill's place for 2.5 s, then it shrinks away. `action`: what a click on it does.
+    /// A short line in the pill's place for `seconds`, then it shrinks away. `action`: what a click on it does.
     /// VoiceOver reads it out. Fixed words only, never dictated text.
-    func say(_ text: String, action: (() -> Void)? = nil) {
+    func say(_ text: String, seconds: TimeInterval = 2.5, action: (() -> Void)? = nil) {
         hideToken += 1; messageToken += 1
         let token = messageToken
         shownID = nil; started = nil
@@ -243,7 +243,7 @@ final class IslandPanel: NSPanel {
         present()
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
                              userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
             guard let self, self.messageToken == token else { return }
             self.messageActive = false
             m.messageAction = nil

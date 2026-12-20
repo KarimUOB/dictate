@@ -191,7 +191,9 @@ struct Job {
             }
         }
         Updater.start() // a no-op in builds without the update feed
-        Diagnostics.launched()
+        Diagnostics.launched { [weak self] url in
+            self?.say("Dictate crashed last time · click to report it", seconds: 15) { log("crash report opened"); NSWorkspace.shared.open(url) }
+        }
         // Also when a permission is still missing: macOS quits the app after Input Monitoring is granted.
         let missing = !AXIsProcessTrusted() || !CGPreflightListenEventAccess()
             || AVCaptureDevice.authorizationStatus(for: .audio) != .authorized
@@ -854,9 +856,9 @@ struct Job {
     func sayMicDenied() { say("Allow Dictate to use the microphone") { Pane.open(Pane.microphone) } }
 
     /// A message in the pill (see `Pill.say`), unless a recording is under way: that shows the pill.
-    func say(_ text: String, action: (() -> Void)? = nil) {
+    func say(_ text: String, seconds: TimeInterval = 2.5, action: (() -> Void)? = nil) {
         guard !isRecording else { return }
-        pill.say(text, action: action)
+        pill.say(text, seconds: seconds, action: action)
     }
 
     /// A paste that couldn't be sent left the text on the clipboard.

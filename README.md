@@ -56,6 +56,7 @@ Everything else stays on your Mac:
 - **Audio** is transcribed on this Mac and then discarded. It's only kept if you turn on Settings → Transcription → Keep recordings for testing.
 - **History** (your last 100 dictations), settings, dictionary and snippets are plain files in `~/Library/Application Support/Dictate/`. Settings → History has a switch to stop saving dictations, and Settings → About → **Delete all Dictate data** removes everything, saved API keys included.
 - **The log** (`dictate.log` in the same folder) records timings, lengths and error codes, never what you said.
+- **After a crash**, Dictate offers to report it. A click opens a GitHub issue in your browser, filled in with the Dictate version, the macOS version and where it crashed. Nothing is sent unless you submit it there.
 - **The script hook**, if you set one, runs your own script on your Mac.
 
 ## Install

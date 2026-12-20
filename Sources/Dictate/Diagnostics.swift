@@ -1,4 +1,5 @@
 import AppKit
+import DictateCore
 
 // MARK: - How the last run ended, and what this one costs
 // All of it goes to dictate.log, which never holds what was said or typed.
@@ -9,11 +10,24 @@ import AppKit
     private static var sigterm: DispatchSourceSignal?
     private static var usageTimer: Timer?
 
-    /// At launch: the version, how the last run ended, and the start of the usage watch.
-    static func launched() {
+    /// At launch: the version, how the last run ended, and the start of the usage watch. After a crash,
+    /// `offer` gets the pre-filled GitHub issue to offer.
+    static func launched(offerReport offer: @escaping @MainActor (URL) -> Void) {
         let info = Bundle.main.infoDictionary
         if let since = (try? FileManager.default.attributesOfItem(atPath: marker.path))?[.modificationDate] as? Date {
-            log("the last run didn't quit by itself: " + (crashReport(after: since) ?? "no crash report (force quit, power loss or a kill)"))
+            // macOS writes the crash report a few seconds after the crash: look later, or a quick relaunch misses it.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 15) {
+                MainActor.assumeIsolated {
+                    guard let r = crashReport(after: since) else {
+                        log("the last run didn't quit by itself: no crash report (force quit, power loss or a kill)")
+                        return
+                    }
+                    var line = "the last run didn't quit by itself: crash report \(r.name)"
+                    if let c = r.crash { line += ": \(c.what)" + (c.frames.isEmpty ? "" : " in " + c.frames.joined(separator: " < ")) }
+                    log(line)
+                    if let c = r.crash { offerReport(c, offer) }
+                }
+            }
         }
         FileManager.default.createFile(atPath: marker.path, contents: nil)
         log("started \(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleVersion"] ?? "?")), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
@@ -57,23 +71,23 @@ import AppKit
         return u.ru_maxrss >> 20 // bytes on macOS
     }
 
-    /// macOS's crash report for Dictate written after `since`: its name, what went wrong and where.
-    private static func crashReport(after since: Date) -> String? {
+    /// macOS's crash report for Dictate written after `since`: its file name and what it says (nil if unreadable).
+    private static func crashReport(after since: Date) -> (name: String, crash: CrashReport.Crash?)? {
         let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/DiagnosticReports")
         let reports = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
         let mine = reports.filter { $0.lastPathComponent.hasPrefix("Dictate") && $0.pathExtension == "ips" }
             .map { ($0, (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) }
             .filter { $0.1 > since }.max { $0.1 < $1.1 }
         guard let url = mine?.0 else { return nil }
-        // An .ips file is a one-line JSON header, then the report as JSON.
-        guard let text = try? String(contentsOf: url, encoding: .utf8), let nl = text.firstIndex(of: "\n"),
-              let j = try? JSONSerialization.jsonObject(with: Data(text[nl...].utf8)) as? [String: Any] else {
-            return "crash report \(url.lastPathComponent)"
-        }
-        let exception = j["exception"] as? [String: Any]
-        let what = [exception?["type"], exception?["signal"]].compactMap { $0 as? String }.joined(separator: " ")
-        let thread = (j["threads"] as? [[String: Any]])?.first { $0["triggered"] as? Bool == true }
-        let frames = ((thread?["frames"] as? [[String: Any]]) ?? []).compactMap { $0["symbol"] as? String }.prefix(8)
-        return "crash report \(url.lastPathComponent): \(what)" + (frames.isEmpty ? "" : " in " + frames.joined(separator: " < "))
+        return (url.lastPathComponent, (try? String(contentsOf: url, encoding: .utf8)).flatMap { CrashReport.parse(ips: $0) })
+    }
+
+    /// Offers a pre-filled GitHub issue through `offer` (a pill message: an alert would take the keyboard
+    /// from whatever the person is typing in). Nothing is sent from here.
+    private static func offerReport(_ crash: CrashReport.Crash, _ offer: (URL) -> Void) {
+        let info = Bundle.main.infoDictionary
+        log("crash report offered")
+        offer(CrashReport.issueURL(version: info?["CFBundleShortVersionString"] as? String ?? "?", build: info?["CFBundleVersion"] as? String ?? "?",
+                                   macOS: ProcessInfo.processInfo.operatingSystemVersionString, crash: crash))
     }
 }
