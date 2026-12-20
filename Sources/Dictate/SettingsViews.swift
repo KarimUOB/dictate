@@ -67,6 +67,8 @@ struct SnippetsView: View {
                     Button("Add") { add() }.keyboardShortcut(.defaultAction)
                         .disabled(trigger.trimmingCharacters(in: .whitespaces).isEmpty || text.isEmpty)
                 }
+                Text("Use {date}, {time} or {clipboard} in the text and Dictate fills them in.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             CardSection("Snippets", footer: "\(store.items.count) snippets · Saved automatically") {
                 if store.items.isEmpty {

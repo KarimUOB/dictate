@@ -34,6 +34,17 @@ struct GeneralPage: View {
                     .labelsHidden().fixedSize()
                 }
                 ToggleRow(symbol: "speaker.slash", title: "Mute audio while recording", isOn: $store.settings.muteWhileRecording)
+                CardRow(symbol: "moon.zzz", title: "Stop listening after silence",
+                        detail: "A recording nobody is speaking into stops by itself. What was said is kept in History.") {
+                    Picker("Stop listening after silence", selection: $store.settings.stopAfterSilenceMinutes) {
+                        Text("1 minute").tag(1)
+                        Text("3 minutes").tag(3)
+                        Text("5 minutes").tag(5)
+                        Text("10 minutes").tag(10)
+                        Text("Never").tag(0)
+                    }
+                    .labelsHidden().fixedSize()
+                }
                 ToggleRow(symbol: "waveform.badge.plus", title: "Boost quiet speech", isOn: $store.settings.boostQuietSpeech)
                 CardRow(symbol: "hand.tap", title: "Tap while processing") {
                     Picker("Tap while processing", selection: $store.settings.tapWhileProcessing) {

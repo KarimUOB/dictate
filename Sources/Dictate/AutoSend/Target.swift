@@ -1,5 +1,6 @@
 import AppKit
 import DictateCore
+import NaturalLanguage
 
 // MARK: - Target: the app a dictation goes to, captured when recording starts
 
@@ -51,12 +52,19 @@ extension App {
             }
         }
         var text = text
-        if spacing, Spacing.needsLeadingSpace(after: await AXContext.characterBeforeCursor(pid: t.pid, electron: Store.shared.settings.useContext), text: text) {
-            text = " " + text
-            log("leading space added")
+        if spacing {
+            let before = await AXContext.characterBeforeCursor(pid: t.pid, electron: Store.shared.settings.useContext)
+            let joined = Spacing.joined(text, after: before, isName: { isName($0, in: text) })
+            let spaced = joined.first == " " && text.first != " "
+            if spaced { log("leading space added") }
+            if (spaced ? String(joined.dropFirst()) : joined) != text { log("first word lower-cased") }
+            text = joined
         }
-        let pasted = await Paster.paste(text, enter: pressEnterAfterPaste(t), typingFallback: Store.shared.settings.typingFallback)
+        let sent = pressEnterAfterPaste(t)
+        typedSincePaste = false // before the paste: keys pressed while it settles count too
+        let pasted = await Paster.paste(text, enter: sent, typingFallback: Store.shared.settings.typingFallback)
         if !pasted { noticeCopied(openAccessibility: true) }
+        lastPaste = pasted && !Paster.typedLast ? (t.pid, sent) : nil
         return pasted
     }
 
@@ -86,6 +94,16 @@ extension App {
             }
         }
     }
+}
+
+/// Whether `word`, the first word of `text`, is a name that keeps its capital: the first word of a dictionary
+/// term, or one Apple's language model tags as a person, place or organisation.
+private func isName(_ word: String, in text: String) -> Bool {
+    if WordDictionary.shared.entries.contains(where: { $0.term.split(separator: " ").first?.lowercased() == word.lowercased() }) { return true }
+    let tagger = NLTagger(tagSchemes: [.nameType])
+    tagger.string = text
+    let tag = tagger.tag(at: text.startIndex, unit: .word, scheme: .nameType).0
+    return tag == .personalName || tag == .placeName || tag == .organizationName
 }
 
 /// The address of the browser's front tab. Blocks; never call on the main thread.

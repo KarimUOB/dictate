@@ -85,6 +85,7 @@ extension Action {
         case .edit: return "Edit selection"
         case .translate: return "Translate"
         case .pasteLast: return "Paste last"
+        case .undoLast: return "Undo last dictation"
         }
     }
 }

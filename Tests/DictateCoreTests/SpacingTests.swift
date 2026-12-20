@@ -30,4 +30,44 @@ import Testing
     @Test func unknownCharacterAddsNothing() {
         #expect(!Spacing.needsLeadingSpace(after: nil, text: "Another"))
     }
+
+    private func lowers(_ before: Character?, _ text: String, name: Bool = false) -> Bool {
+        Spacing.lowercasesFirst(after: before, text: text, isName: { _ in name })
+    }
+
+    @Test func continuingASentenceLowersTheFirstWord() {
+        #expect(lowers("e", "And then"))
+        #expect(lowers(",", "Then"))
+        #expect(lowers(";", "Then"))
+        #expect(lowers("7", "Then"))
+        #expect(Spacing.joined("And then", after: "e", isName: { _ in false }) == " and then")
+        #expect(Spacing.joined("Then", after: ",", isName: { _ in false }) == " then")
+    }
+
+    @Test(arguments: [".", "!", "?", ":", "\n", " "] as [Character])
+    func aSentenceEndKeepsTheCapital(before: Character) {
+        #expect(!lowers(before, "Then"))
+    }
+
+    @Test(arguments: ["I think", "I'm here", "I\u{2019}ll go", "I've", "I'd", "NASA is", "OK then", "McDonald is", "Monday is",
+                      "December", "may", "7 things", "(see", "\u{201C}Hi", "and then", ""])
+    func someWordsKeepTheirCapital(text: String) {
+        #expect(!lowers("e", text))
+        #expect(Spacing.joined(text, after: "e", isName: { _ in false }).trimmingPrefix(" ") == text[...])
+    }
+
+    @Test func aNameKeepsItsCapital() {
+        #expect(!lowers("e", "Karim said", name: true))
+        #expect(Spacing.joined("Karim said", after: "e", isName: { $0 == "Karim" }) == " Karim said")
+    }
+
+    @Test func unknownBeforeChangesNothing() {
+        #expect(Spacing.joined("And then", after: nil, isName: { _ in false }) == "And then")
+    }
+
+    @Test func theNameCheckGetsTheFirstWord() {
+        var asked: [String] = []
+        _ = Spacing.lowercasesFirst(after: "e", text: "Dogs' bone", isName: { asked.append($0); return false })
+        #expect(asked == ["Dogs"])
+    }
 }

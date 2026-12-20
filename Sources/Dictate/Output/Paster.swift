@@ -5,6 +5,9 @@ import DictateCore
 // MARK: - Paster: puts text into the frontmost app
 
 enum Paster {
+    /// The last `paste` went in by typing, one key event at a time: a single ⌘Z can't take it back.
+    @MainActor private(set) static var typedLast = false
+
     /// Pastes `text` into the frontmost app with Cmd+V (then Return with `enter`), marked so clipboard
     /// managers leave it out, and puts the user's clipboard back 0.5 s later unless something was copied
     /// since. `typingFallback` (never with `enter`): if neither the focused text field's text nor its
@@ -13,6 +16,7 @@ enum Paster {
     /// can't be sent: the text is only copied (and stays on the clipboard) and the result is false.
     @MainActor @discardableResult static func paste(_ text: String, enter: Bool, typingFallback: Bool) async -> Bool {
         guard AXIsProcessTrusted() else { copy(text); log("paste: no accessibility, copied"); return false }
+        typedLast = false
         let pb = NSPasteboard.general
         let saved = pb.pasteboardItems?.map { item -> [NSPasteboard.PasteboardType: Data] in
             var m: [NSPasteboard.PasteboardType: Data] = [:]
@@ -35,6 +39,7 @@ enum Paster {
         let restoreAt = ContinuousClock.now + .milliseconds(500)
         if let field, await !field.pasteSeen(within: .milliseconds(300)) {
             log("paste not seen; typing \(text.utf16.count) units")
+            typedLast = true
             await type(text)
         }
         if enter { // never after typing: the fallback is off with Enter

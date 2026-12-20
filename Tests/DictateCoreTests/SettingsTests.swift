@@ -125,6 +125,7 @@ import Testing
         s.autoInstallUpdates = true
         s.keepRecordingsForAB = true
         s.saveHistory = false
+        s.stopAfterSilenceMinutes = 10
         s.showTips = false
         s.onboardingDone = true
         s.modelApproved = false
@@ -183,6 +184,12 @@ import Testing
     @Test func historySavingIsOnByDefaultAndOldFilesKeepIt() throws {
         #expect(Settings.defaults.saveHistory)
         #expect(try decode(#"{"sounds":false}"#).saveHistory)
+    }
+
+    @Test func stopAfterSilenceIsThreeMinutesAndOldFilesKeepIt() throws {
+        #expect(Settings.defaults.stopAfterSilenceMinutes == 3)
+        #expect(try decode(#"{"sounds":false}"#).stopAfterSilenceMinutes == 3)
+        #expect(try decode(#"{"stopAfterSilenceMinutes":0}"#).stopAfterSilenceMinutes == 0)
     }
 }
 

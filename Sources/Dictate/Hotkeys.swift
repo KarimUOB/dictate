@@ -66,7 +66,9 @@ extension App {
         guard type == .keyDown, e.getIntegerValueField(.keyboardEventAutorepeat) == 0 else { return false }
         if code == kSpace, held[.fn] != nil { return press(.fnSpace, binding(.fn), at: now) }
         let t = Trigger.key(code: code, modifiers: Trigger.modifiers(e.flags.rawValue))
-        return press(t, binding(t), at: now)
+        let b = binding(t)
+        if b == nil { typedSincePaste = true } // an ordinary key: Undo last dictation no longer knows what ⌘Z would undo
+        return press(t, b, at: now)
     }
 
     func binding(_ t: Trigger) -> ShortcutBinding? { Store.shared.settings.shortcuts.first { $0.trigger == t } }

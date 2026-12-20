@@ -62,6 +62,7 @@ struct Job {
     var live: LiveWords? // its live words (Parakeet dictations, while VAD is loaded)
     var liveText = ""   // the live words so far, for the pill
     var notice: String? // shown in the pill after its paste (clean-up failed: pasted as spoken)
+    var unattended = false // stopped by the silence watch: goes to History only, nobody is there to paste into
 }
 
 @MainActor final class App: NSObject, NSApplicationDelegate {
@@ -116,6 +117,9 @@ struct Job {
     var held: [Trigger: Action] = [:] // shortcuts down now, and the action each press is for
     var holdTimers: [Trigger: DispatchWorkItem] = [:]
     var releasedHolds: Set<Trigger> = [] // push-to-talk releases since each trigger's last start
+    var lastPaste: (pid: pid_t, sent: Bool)? // the newest dictation's paste, while ⌘Z could still take it back
+    var typedSincePaste = false // a key was pressed since (set by the event tap)
+    var silence: SilenceWatch? // the recording in progress's, for "Stop listening after silence"
 
     /// Opened again (Spotlight, Finder) while running: there is no Dock icon, so show Settings.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -139,7 +143,13 @@ struct Job {
         statusItem.button?.target = self
         statusItem.button?.action = #selector(togglePanel)
         updateIcon()
-        recorder.onLevel = { [weak self] l in self?.pill.level(l) }
+        recorder.onLevel = { [weak self] l in
+            guard let self else { return }
+            self.pill.level(l)
+            if self.isRecording, self.silence?.expired(level: l, now: ProcessInfo.processInfo.systemUptime) == true {
+                self.stopAfterSilence()
+            }
+        }
         pill.onCancel = { [weak self] in self?.cancelShown() }
         pill.onSkip = { [weak self] in self?.skipShown() }
         // First launch: the setup window asks for each permission from its own row, not all at once here.
@@ -248,6 +258,7 @@ struct Job {
         }
         do {
             let session = try recorder.start(micUID: s.micDeviceUID)
+            silence = SilenceWatch(now: ProcessInfo.processInfo.systemUptime, limit: TimeInterval(s.stopAfterSilenceMinutes * 60))
             let dictation = kind == .dictate
             if dictation && s.cleanupEnabled { cleaners[s.provider]?.prewarm() } // no-op if one is waiting already
             var target = captureTarget()
@@ -338,6 +349,18 @@ struct Job {
             APIRunner.cancel(jobID: id)
             task?.cancel() // stops a translation's CLI
         }
+    }
+
+    /// A recording left running with no voice for the chosen time: stops it like a tap would. What was said
+    /// goes to History only (`unattended`), since nobody is there to paste into.
+    func stopAfterSilence() {
+        guard isRecording, let i = jobs.indices.last else { return }
+        let minutes = Store.shared.settings.stopAfterSilenceMinutes
+        silence = nil
+        jobs[i].unattended = true
+        log("stopped after \(minutes) min of silence")
+        finishRecording()
+        say("Stopped listening after \(minutes) minute\(minutes == 1 ? "" : "s") of silence · what you said is in History", seconds: 8)
     }
 
     func finishRecording() {
@@ -514,6 +537,7 @@ struct Job {
                 await previous?.value
                 self.history.add(Item(text: text, raw: job.raw ?? text, date: Date(), kind: job.kind.historyKind,
                                       duration: job.duration))
+                guard !job.unattended else { return } // nobody is there, and pasting would pull its app to the front
                 let spacing: Bool = { if case .edit = job.kind { return false }; return true }()
                 if await self.paste(text, into: job.target, spacing: spacing), let notice = job.notice { self.say(notice) }
             }
@@ -526,6 +550,7 @@ struct Job {
     func perform(_ action: Action, heldBy: Trigger? = nil) {
         switch action {
         case .pasteLast: pasteLast()
+        case .undoLast: undoLast()
         case .edit, .translate: startAIAction(action, heldBy: heldBy)
         case .dictate, .dictateArabic:
             if isRecording {
@@ -583,6 +608,20 @@ struct Job {
             await self.closePanelBeforePaste()
             self.noticeIfCopied(await Paster.paste(text, enter: false, typingFallback: Store.shared.settings.typingFallback))
         }
+    }
+
+    /// Takes back the newest dictation with ⌘Z, only while that is safe: it was pasted (not typed, not sent
+    /// with Enter), its app is in front and no key was pressed since. Otherwise a beep and the reason.
+    func undoLast() {
+        func refuse(_ why: String) { Sounds.beep(); say(why) }
+        guard let last = lastPaste else { return refuse("Nothing to undo") }
+        guard !last.sent else { return refuse("Already sent: it can't be undone") }
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == last.pid else { return refuse("Go back to the app you dictated into") }
+        guard !typedSincePaste else { return refuse("You've typed since: use ⌘Z") }
+        guard let z = KeyLayout.keyCode(for: "z") else { return refuse("Couldn't undo that") } // never a fixed code: ⌘W closes the window
+        Paster.key(z, flags: .maskCommand)
+        lastPaste = nil
+        log("undo last")
     }
 
     /// Gives each cleanup CLI its config: the current settings, dictionary and snippets for the chosen

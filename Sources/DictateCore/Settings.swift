@@ -14,7 +14,7 @@ public enum Effort: String, Codable, CaseIterable, Sendable { case low, medium, 
 public enum Style: String, Codable, CaseIterable, Sendable { case standard, casual, formal, email, code }
 /// `auto` = the notch if the screen has one, else the top.
 public enum PillPosition: String, Codable, CaseIterable, Sendable { case auto, top, bottom }
-public enum Action: String, Codable, CaseIterable, Sendable { case dictate, dictateArabic, edit, translate, pasteLast }
+public enum Action: String, Codable, CaseIterable, Sendable { case dictate, dictateArabic, edit, translate, pasteLast, undoLast }
 /// `mouse(button:)` is the 0-based button number, so 3 = mouse 4.
 public enum Trigger: Codable, Hashable, Sendable { case fn, key(code: Int, modifiers: UInt64), mouse(button: Int) }
 public enum PressMode: String, Codable, CaseIterable, Sendable { case tap, hold, both }
@@ -77,6 +77,7 @@ public struct Settings: Codable, Equatable, Sendable {
     public var translateTo = "English"
     public var muteWhileRecording = true
     public var boostQuietSpeech = true
+    public var stopAfterSilenceMinutes = 3 // a recording with no voice for this long stops by itself; 0 = never
     public var typingFallback = true
     public var keepOnClipboard = false // the dictation stays on the clipboard after pasting
     public var showStats = true
@@ -163,6 +164,7 @@ public extension Settings {
         read(.translateTo, &translateTo)
         read(.muteWhileRecording, &muteWhileRecording)
         read(.boostQuietSpeech, &boostQuietSpeech)
+        read(.stopAfterSilenceMinutes, &stopAfterSilenceMinutes)
         read(.typingFallback, &typingFallback)
         read(.keepOnClipboard, &keepOnClipboard)
         read(.showStats, &showStats)

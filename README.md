@@ -18,7 +18,7 @@ Most dictation apps are cloud services with a monthly fee, and many run a whole 
 
 - **Dictate anywhere.** Tap the shortcut to start and again to finish, or hold it while you speak. The text is pasted where your cursor is. Esc cancels.
 - **Styles per app.** Standard, Casual, Formal, Email or Code. Set one per app in Settings → Apps: Mail can get a ready-to-send email layout while your terminal gets commands left exactly as spoken. On a new install, Mail and Outlook start on Email, and Slack and Teams on Formal.
-- **Dictionary and snippets.** Teach it names and terms it gets wrong, and give long texts a short spoken trigger.
+- **Dictionary and snippets.** Teach it names and terms it gets wrong, and give long texts a short spoken trigger. A snippet can fill in `{date}`, `{time}` or `{clipboard}`.
 - **Edit and translate by voice.** Select text and say what to change, or dictate in one language and paste in another (both need AI cleanup set up).
 - **History.** Your last 100 dictations, to copy, paste again or re-clean. Double-click the menu-bar icon to copy the latest one. You can turn history off.
 - **Works offline.** Speech is always on your Mac. With no internet, cleanup is skipped and what you said is pasted straight away.
@@ -55,7 +55,8 @@ Everything else stays on your Mac:
 
 - **Audio** is transcribed on this Mac and then discarded. It's only kept if you turn on Settings → Transcription → Keep recordings for testing.
 - **History** (your last 100 dictations), settings, dictionary and snippets are plain files in `~/Library/Application Support/Dictate/`. Settings → History has a switch to stop saving dictations, and Settings → About → **Delete all Dictate data** removes everything, saved API keys included.
-- **Spacing:** to know whether a dictation needs a space in front of it, Dictate reads the one character before your cursor, never in a password field. It isn't stored or sent.
+- **Spacing and capitals:** to know whether a dictation needs a space in front of it, or continues a sentence and should start in lower case, Dictate reads the one character before your cursor, never in a password field. It isn't stored or sent.
+- **`{clipboard}` in a snippet** is filled in on your Mac after AI cleanup, so the clipboard is never sent to the AI.
 - **The log** (`dictate.log` in the same folder) records timings, lengths and error codes, never what you said.
 - **After a crash**, Dictate offers to report it. A click opens a GitHub issue in your browser, filled in with the Dictate version, the macOS version and where it crashed. Nothing is sent unless you submit it there.
 - **The script hook**, if you set one, runs your own script on your Mac.

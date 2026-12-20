@@ -2,6 +2,32 @@ import DictateCore
 import Foundation
 import Testing
 
+@Suite struct SilenceWatchTests {
+    /// The readings in order, each `(level, now)`; the answers.
+    private func run(limit: TimeInterval, _ readings: [(Float, TimeInterval)]) -> [Bool] {
+        var w = SilenceWatch(now: 0, limit: limit)
+        return readings.map { w.expired(level: $0, now: $1) }
+    }
+
+    @Test func expiresOnlyAfterTheLimit() {
+        #expect(run(limit: 60, [(0, 59), (0, 60)]) == [false, true])
+    }
+
+    @Test func aVoiceResetsTheClock() {
+        #expect(run(limit: 60, [(0.5, 50), (0, 109), (0, 110)]) == [false, false, true])
+    }
+
+    @Test func aLevelExactlyAtTheVoiceLevelIsNotAVoice() {
+        #expect(run(limit: 60, [(SilenceWatch.voiceLevel, 60)]) == [true])
+        #expect(run(limit: 60, [(SilenceWatch.voiceLevel.nextUp, 60)]) == [false])
+    }
+
+    @Test func limitZeroOrLessNeverExpires() {
+        #expect(run(limit: 0, [(0, 1_000_000)]) == [false])
+        #expect(run(limit: -5, [(0, 1_000_000)]) == [false])
+    }
+}
+
 @Suite struct AudioTests {
     private func peak(_ s: [Float]) -> Float { s.map(abs).max() ?? 0 }
 

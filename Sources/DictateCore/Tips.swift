@@ -32,6 +32,8 @@ public enum Tips {
             "After pasting, Dictate puts back whatever you had copied before."),
         Tip(.basics, "space", "Spaces take care of themselves",
             "Dictate right after text that is already there and Dictate adds the space in between."),
+        Tip(.basics, "textformat.abc", "Carry on mid-sentence",
+            "Dictate into the middle of a sentence and the first word drops its capital letter."),
         Tip(.basics, "character.cursor.ibeam", "Missed the text box?",
             "The text is pasted where your cursor is. If it went nowhere, it is still in History."),
         Tip(.basics, "command", "Two keys in the panel",
@@ -45,11 +47,15 @@ public enum Tips {
             "Add a Translate shortcut, then pick the language in AI Cleanup → Translate to."),
         Tip(.shortcuts, "arrow.uturn.down", "Paste it again, anywhere",
             "Add a Paste last shortcut to paste your latest dictation once more."),
+        Tip(.shortcuts, "arrow.uturn.backward.circle", "Take it back",
+            "Add an Undo last dictation shortcut to remove what was just pasted."),
         Tip(.shortcuts, "timer", "One for short, one for long",
             "Set one shortcut to Hold for quick phrases and another to Tap for long dictations."),
 
         Tip(.general, "square.stack.3d.up", "Don't wait for the last one",
             "Set Tap while processing to Start a new recording and you can dictate again at once. Dictations paste in the order you spoke them."),
+        Tip(.general, "moon.zzz", "Forgot to stop?",
+            "Dictate stops listening after a few minutes of silence and keeps what you said in History. Pick how long in General."),
         Tip(.general, "speaker.slash", "Music playing?",
             "Turn on Mute audio while recording so the microphone doesn't pick it up."),
         Tip(.general, "doc.on.clipboard", "Never lose a dictation",
@@ -84,6 +90,8 @@ public enum Tips {
 
         Tip(.vocabulary, "plus.circle", "Add a word from History",
             "Right-click a dictation in the menu-bar panel's History and choose Add Word to Dictionary."),
+        Tip(.vocabulary, "curlybraces", "Snippets that fill themselves in",
+            "Put {date}, {time} or {clipboard} in a snippet's text."),
         Tip(.vocabulary, "text.badge.plus", "Snippets work mid-sentence",
             "Say a trigger on its own and its text is pasted instantly. Say it inside a sentence and it is filled in there."),
 

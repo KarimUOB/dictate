@@ -66,4 +66,29 @@ import Testing
         let obj = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(Set(obj.keys) == ["trigger", "text"])
     }
+
+    private func fill(_ text: String, clipboard: @autoclosure () -> String = "CLIP") -> String {
+        Vocabulary.fillVariables(text, date: "D", time: "T", clipboard: clipboard)
+    }
+
+    @Test func variablesAreFilled() {
+        #expect(fill("{date}") == "D")
+        #expect(fill("at {time}") == "at T")
+        #expect(fill("{clipboard}!") == "CLIP!")
+        #expect(fill("{date} {time} {date}") == "D T D")
+    }
+
+    @Test func variablesAnyCaseAndUnknownLeftAlone() {
+        #expect(fill("{Date} {TIME} {ClipBoard}") == "D T CLIP")
+        #expect(fill("Hi {name}, {date}") == "Hi {name}, D")
+        #expect(fill("{ date } {} {dat}") == "{ date } {} {dat}")
+    }
+
+    @Test func clipboardIsReadOnlyWhenUsedAndNeverFilledAgain() {
+        var reads = 0
+        #expect(Vocabulary.fillVariables("{date} {time}", date: "D", time: "T") { reads += 1; return "x" } == "D T")
+        #expect(reads == 0)
+        #expect(Vocabulary.fillVariables("{clipboard}{clipboard}", date: "D", time: "T") { reads += 1; return "{date}" } == "{date}{date}")
+        #expect(reads == 1)
+    }
 }

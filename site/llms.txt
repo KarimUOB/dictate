@@ -29,7 +29,7 @@ It is a small native Swift app of about 14 MB that lives in the menu bar. It is 
 - **Bring your own AI.** OpenAI, Anthropic, Google Gemini, OpenRouter or any OpenAI-compatible server with the user's own API key; a Claude Code or Codex login; or Ollama or LM Studio running on the Mac. API keys are stored in the macOS Keychain.
 - **A style per app.** Standard, Casual, Formal, Email or Code. Mail can get a ready-to-send email layout while a terminal gets commands exactly as spoken.
 - **Auto-send.** Presses Enter after pasting, in the apps and on the web addresses the user chooses. Useful for chat apps and AI assistants.
-- **Dictionary and snippets.** Teach it names and jargon, with aliases for what it mishears. Give long texts a short spoken trigger.
+- **Dictionary and snippets.** Teach it names and jargon, with aliases for what it mishears. Give long texts a short spoken trigger; a snippet can fill in {date}, {time} or {clipboard}.
 - **Edit by voice.** Select text, press a shortcut and say what to change.
 - **Translate.** Speak in one language and paste in another.
 - **History.** The last 100 dictations, to copy, paste again or re-clean. It can be switched off.
@@ -98,7 +98,9 @@ The first-run setup window has an "AI Cleanup" row with three choices. The same 
 - Esc, or the ✕ on the pill, cancels a dictation.
 - After pasting, Dictate puts back whatever was on the clipboard before.
 - A shortcut can be a mouse side button.
-- Shortcuts can also be added for Edit selection, Translate, Paste last and Dictate in Arabic.
+- Shortcuts can also be added for Edit selection, Translate, Paste last, Undo last dictation and Dictate in Arabic.
+- A dictation pasted after existing text gets its space, and one that continues a sentence starts in lower case.
+- A recording left running stops by itself after a few minutes of silence (the time is a setting) and keeps what was said in History.
 - Right-click a dictation in the panel's History to add a word to the dictionary or copy the raw transcript.
 - Say a snippet's trigger on its own and its text is pasted instantly, with no AI involved.
 - With "Tap while processing" set to "Start a new recording", you can dictate again while the last one is still being cleaned up; dictations paste in spoken order.

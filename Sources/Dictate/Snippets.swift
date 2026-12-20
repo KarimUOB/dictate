@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Combine
 import DictateCore
@@ -19,7 +20,18 @@ final class Snippets: ObservableObject {
         try? d.write(to: url, options: .atomic)
     }
 
-    func exactMatch(_ transcript: String) -> String? { Vocabulary.exactSnippet(transcript, items) }
-    func expand(_ text: String) -> String { Vocabulary.expandSnippets(text, items) }
+    func exactMatch(_ transcript: String) -> String? { Vocabulary.exactSnippet(transcript, filled) }
+    func expand(_ text: String) -> String { Vocabulary.expandSnippets(text, filled) }
+
+    /// The snippets with {date}, {time} and {clipboard} in their text filled in, as of now. Only snippet text is
+    /// filled, never dictated words, and this runs after the AI clean-up: the clipboard never goes to the AI.
+    private var filled: [Snippet] {
+        let now = Date(), date = now.formatted(date: .long, time: .omitted), time = now.formatted(date: .omitted, time: .shortened)
+        return items.map {
+            Snippet(trigger: $0.trigger, text: Vocabulary.fillVariables($0.text, date: date, time: time) {
+                NSPasteboard.general.string(forType: .string) ?? ""
+            })
+        }
+    }
     func promptHint() -> String { Vocabulary.snippetHint(items) }
 }

@@ -102,6 +102,26 @@ public enum Vocabulary {
         return t
     }
 
+    /// `text` with {date}, {time} and {clipboard} (any case) filled in, in one pass: what `clipboard` returns is never
+    /// filled again. Other {words} stay as they are. `clipboard` is called, once, only if the text uses it.
+    public static func fillVariables(_ text: String, date: String, time: String, clipboard: () -> String) -> String {
+        guard let re = try? NSRegularExpression(pattern: "\\{(date|time|clipboard)\\}", options: [.caseInsensitive]) else { return text }
+        var out = "", last = text.startIndex, clip: String?
+        for m in re.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            guard let r = Range(m.range, in: text) else { continue }
+            out += text[last..<r.lowerBound]
+            switch text[r].dropFirst().dropLast().lowercased() {
+            case "date": out += date
+            case "time": out += time
+            default:
+                if clip == nil { clip = clipboard() }
+                out += clip!
+            }
+            last = r.upperBound
+        }
+        return out + text[last...]
+    }
+
     public static func snippetHint(_ snippets: [Snippet]) -> String {
         let triggers = snippets.map { $0.trigger.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         guard !triggers.isEmpty else { return "" }

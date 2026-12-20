@@ -13,4 +13,30 @@ public enum Spacing {
         return (before.isLetter || before.isNumber || endings.contains(before))
             && (first.isLetter || first.isNumber || openings.contains(first))
     }
+
+    private static let keepsCapital: Set<String> = [
+        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+        "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
+    ]
+
+    /// Whether a dictation pasted after `before` continues a sentence, so its first word loses its capital.
+    /// Only when the first word is a plain capitalised one: not "I", "NASA", "McDonald", a day, a month or a name.
+    public static func lowercasesFirst(after before: Character?, text: String, isName: (String) -> Bool) -> Bool {
+        guard let before, before.isLetter || before.isNumber || before == "," || before == ";",
+              let first = text.first, first.isUppercase else { return false }
+        var word = ""
+        for c in text {
+            if c.isLetter { word.append(c) } else if c == "'" || c == "\u{2019}" { word.append(c) } else { break }
+        }
+        if word.hasPrefix("I'") || word.hasPrefix("I\u{2019}") { return false }
+        while let last = word.last, last == "'" || last == "\u{2019}" { word.removeLast() }
+        return word != "I" && !word.dropFirst().contains { $0.isUppercase }
+            && !keepsCapital.contains(word.lowercased()) && !isName(word)
+    }
+
+    /// `text` as it should be pasted after `before`: lower-cased first letter if `lowercasesFirst`, then a leading space if `needsLeadingSpace`.
+    public static func joined(_ text: String, after before: Character?, isName: (String) -> Bool) -> String {
+        let body = lowercasesFirst(after: before, text: text, isName: isName) ? text.prefix(1).lowercased() + text.dropFirst() : text
+        return needsLeadingSpace(after: before, text: text) ? " " + body : body
+    }
 }

@@ -1,3 +1,5 @@
+import Foundation
+
 public enum AudioMath {
     /// Raises quiet speech so its loudest sample reaches `targetPeak`, by at most `maxGain` times.
     /// Never turns audio down: loud recordings and silence come back unchanged.
@@ -7,6 +9,22 @@ public enum AudioMath {
         let gain = min(targetPeak / peak, maxGain)
         guard gain > 1 else { return s }
         return s.map { $0 * gain }
+    }
+}
+
+/// Tells when a recording has gone `limit` seconds without a voice. `limit` 0 or less: never.
+public struct SilenceWatch {
+    /// Of the recorder's 0...1 level (about -45 dB): room noise stays under it. A level above it is a voice.
+    public static let voiceLevel: Float = 0.12
+    private var lastVoice: TimeInterval
+    private let limit: TimeInterval
+
+    public init(now: TimeInterval, limit: TimeInterval) { lastVoice = now; self.limit = limit }
+
+    /// Feed every level reading. True once `limit` seconds have passed since the last one above `voiceLevel`.
+    public mutating func expired(level: Float, now: TimeInterval) -> Bool {
+        if level > Self.voiceLevel { lastVoice = now }
+        return limit > 0 && now - lastVoice >= limit
     }
 }
 
