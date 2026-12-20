@@ -21,6 +21,25 @@ enum AXContext {
     /// selected or the field is a password field.
     static func selectedText(pid: pid_t) async -> String? { await onQueue { selectedNow(pid) } }
 
+    /// The character left of the cursor (or of the selection) in the focused element, for `Spacing`. nil
+    /// at the start of the text, when it can't be read, and in a password field or one of unknown role.
+    /// `electron` false: an Electron app's accessibility tree isn't switched on for this.
+    static func characterBeforeCursor(pid: pid_t, electron: Bool) async -> Character? {
+        await onQueue { characterBeforeNow(pid, electron) }
+    }
+
+    private static func characterBeforeNow(_ pid: pid_t, _ electron: Bool) -> Character? {
+        guard let e = focusedElement(pid, electron: electron), let field = kind(e),
+              ContextSanitizer.mayRead(role: field.role, subrole: field.subrole),
+              let location = selectedRange(e)?.location, location > 0 else { return nil }
+        var ref: CFTypeRef?, range = CFRange(location: location - 1, length: 1)
+        if let param = AXValueCreate(.cfRange, &range),
+           AXUIElementCopyParameterizedAttributeValue(e, kAXStringForRangeParameterizedAttribute as CFString, param, &ref) == .success,
+           let s = ref as? String, let c = s.last { return c }
+        guard let value = string(e, kAXValueAttribute) as NSString?, location <= value.length else { return nil }
+        return value.substring(with: value.rangeOfComposedCharacterSequence(at: location - 1)).last
+    }
+
     private static func onQueue<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
         await withCheckedContinuation { c in queue.async { c.resume(returning: work()) } }
     }
@@ -60,11 +79,11 @@ enum AXContext {
     }
 
     /// The app's focused element. Never Dictate's own: that would wait on its main thread.
-    private static func focusedElement(_ pid: pid_t) -> AXUIElement? {
+    private static func focusedElement(_ pid: pid_t, electron: Bool = true) -> AXUIElement? {
         guard pid > 0, pid != getpid() else { return nil }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, timeout)
-        enableElectronAccessibility(app, pid)
+        if electron { enableElectronAccessibility(app, pid) }
         var ref: CFTypeRef?
         guard AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &ref) == .success,
               let ref, CFGetTypeID(ref) == AXUIElementGetTypeID() else { return nil }

@@ -31,7 +31,7 @@ extension App {
     /// that case): never into whatever app is in front. Returns once this paste has restored the
     /// clipboard, so the next paste can't overlap it.
     /// False when the text was only left on the clipboard (a notice says so).
-    @MainActor @discardableResult func paste(_ text: String, into t: Target) async -> Bool {
+    @MainActor @discardableResult func paste(_ text: String, into t: Target, spacing: Bool = false) async -> Bool {
         panel.close(handBack: false) // never into the panel: `t` comes to the front below
         guard let app = NSRunningApplication(processIdentifier: t.pid), !app.isTerminated else {
             Paster.copy(text)
@@ -49,6 +49,11 @@ extension App {
                 noticeCopied(openAccessibility: false)
                 return false
             }
+        }
+        var text = text
+        if spacing, Spacing.needsLeadingSpace(after: await AXContext.characterBeforeCursor(pid: t.pid, electron: Store.shared.settings.useContext), text: text) {
+            text = " " + text
+            log("leading space added")
         }
         let pasted = await Paster.paste(text, enter: pressEnterAfterPaste(t), typingFallback: Store.shared.settings.typingFallback)
         if !pasted { noticeCopied(openAccessibility: true) }

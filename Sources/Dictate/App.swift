@@ -514,7 +514,8 @@ struct Job {
                 await previous?.value
                 self.history.add(Item(text: text, raw: job.raw ?? text, date: Date(), kind: job.kind.historyKind,
                                       duration: job.duration))
-                if await self.paste(text, into: job.target), let notice = job.notice { self.say(notice) }
+                let spacing: Bool = { if case .edit = job.kind { return false }; return true }()
+                if await self.paste(text, into: job.target, spacing: spacing), let notice = job.notice { self.say(notice) }
             }
         }
     }

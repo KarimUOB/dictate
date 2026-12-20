@@ -30,6 +30,8 @@ public enum Tips {
             "Press Esc, or hover over the pill and click ✕. The dictation is thrown away and nothing is pasted."),
         Tip(.basics, "clipboard", "Your clipboard is safe",
             "After pasting, Dictate puts back whatever you had copied before."),
+        Tip(.basics, "space", "Spaces take care of themselves",
+            "Dictate right after text that is already there and Dictate adds the space in between."),
         Tip(.basics, "character.cursor.ibeam", "Missed the text box?",
             "The text is pasted where your cursor is. If it went nowhere, it is still in History."),
         Tip(.basics, "command", "Two keys in the panel",
