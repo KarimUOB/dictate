@@ -16,8 +16,9 @@ public enum AIReason: Equatable, Sendable {
         }
     }
 
-    /// A CLI's error text ("... status 401"): its auth failure.
+    /// A CLI's error text ("... status 401"): its auth failure, or a model it won't run.
     public static func cli(_ detail: String?, tool: String) -> AIReason? {
+        if detail == "model not supported" { return .modelNotFound } // Codex: not on the signed-in ChatGPT plan
         guard let d = detail?.lowercased(), d.contains("status 401") || d.contains("status 403")
                 || ["not logged in", "/login", "invalid api key", "authentication_error", "unauthorized"].contains(where: d.contains) else { return nil }
         return .notSignedIn(tool: tool)
@@ -44,7 +45,7 @@ public enum AIReason: Equatable, Sendable {
         case .keyRejected: return "Key rejected"
         case .notSignedIn(let tool): return "Not signed in to \(tool)"
         case .outOfCredit: return "Too many requests or out of credit"
-        case .modelNotFound: return "Model not found"
+        case .modelNotFound: return "This model isn't available to you. Choose another"
         case .timedOut: return "Timed out"
         case .unreachable(let local): return "Can't reach the server" + (local ? ". Is it running?" : "")
         case .notInstalled(let tool): return "\(tool) isn't installed"
@@ -59,7 +60,7 @@ public enum AIReason: Equatable, Sendable {
         case .keyRejected: return "key rejected"
         case .notSignedIn: return "not signed in"
         case .outOfCredit: return "out of credit or rate limited"
-        case .modelNotFound: return "model not found"
+        case .modelNotFound: return "model not available"
         case .timedOut: return "timed out"
         case .unreachable: return "can't reach the server"
         case .notInstalled: return "not installed"

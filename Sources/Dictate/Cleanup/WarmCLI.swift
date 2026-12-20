@@ -321,7 +321,7 @@ private final class Proc {
     /// item is the answer, `turn.failed` means it failed (an `error` event counts only if no answer came).
     /// nil = the output ended with nothing usable.
     private func readAnswer() -> Result<String, WarmCLI.Failure>? {
-        var buf = Data(), codexText: String?, turnFailed = false, sawError = false
+        var buf = Data(), codexText: String?, turnFailed = false, sawError = false, codexKind: String?
         while true {
             let chunk = output.availableData
             if chunk.isEmpty { break }
@@ -339,19 +339,26 @@ private final class Proc {
                     if let item = j["item"] as? [String: Any], item["type"] as? String == "agent_message" {
                         codexText = item["text"] as? String
                     }
-                case "turn.failed": turnFailed = true
-                case "error": sawError = true
+                case "turn.failed": turnFailed = true; codexKind = codexKind ?? Self.codexErrorKind(j)
+                case "error": sawError = true; codexKind = codexKind ?? Self.codexErrorKind(j)
                 default: break
                 }
             }
         }
-        if turnFailed { return .failure(.cliError(nil)) }
+        if turnFailed { return .failure(.cliError(codexKind)) }
         if let codexText { return Self.cleaned(codexText) }
-        return sawError ? .failure(.cliError(nil)) : nil
+        return sawError ? .failure(.cliError(codexKind)) : nil
     }
 
     private static func cleaned(_ text: String?) -> Result<String, WarmCLI.Failure> {
         AnswerText.clean(text).map { .success($0) } ?? .failure(.emptyAnswer)
+    }
+
+    /// Codex's error as a fixed tag, never its message. Signed in with ChatGPT, it refuses models the plan
+    /// doesn't include ("The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account.").
+    private static func codexErrorKind(_ j: [String: Any]) -> String? {
+        let message = (j["message"] as? String) ?? ((j["error"] as? [String: Any])?["message"] as? String) ?? ""
+        return message.lowercased().contains("is not supported when using codex") ? "model not supported" : nil
     }
 
     /// Claude's error subtype (only if it is a plain identifier) and HTTP status: never its message.

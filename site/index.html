@@ -115,11 +115,11 @@
   .caret { display: inline-block; width: 2px; height: 1.15em; margin-left: 1px; vertical-align: text-bottom; background: var(--ember); animation: blink 1.1s steps(1) infinite; }
   @keyframes blink { 50% { opacity: 0; } }
 
-  /* Two things to try, each one click */
+  /* One thing to try */
   .tryit { position: absolute; left: 6%; bottom: 2.2rem; display: flex; flex-wrap: wrap; gap: 0.7rem; }
   .act { display: inline-flex; align-items: center; gap: 0.55rem; padding: 0.75rem 1.1rem; border: 0; border-radius: 999px; background: rgba(20,14,24,0.5); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.18); color: #fff; font: 500 0.9rem/1 var(--ui); cursor: pointer; }
   .act svg { flex: none; fill: currentColor; }
-  .act.main, .act.on { background: rgba(255,255,255,0.93); box-shadow: 0 0.6rem 1.4rem rgba(0,0,0,0.35); color: #1b1420; }
+  .act.main { background: rgba(255,255,255,0.93); box-shadow: 0 0.6rem 1.4rem rgba(0,0,0,0.35); color: #1b1420; }
   .act:disabled { opacity: 0.45; cursor: default; }
 
   /* What just happened, under the scene. It is inside the scene so that a phone can put it above the panel. */
@@ -165,11 +165,11 @@
     .beam { max-height: 34rem; } /* the scene is tall here: the glow stays behind the panel, the window sits on the dark */
     .menubar .clock { display: none; }
     .menubar { padding-right: 0.4rem; }
-    .pill { left: 0.9rem; transform: none; max-width: calc(100% - 5.5rem); }
+    .pill { left: 0.9rem; transform: none; max-width: calc(100% - 7.4rem); } /* stops short of the menu-bar icons */
     .window, .tryit, .panel, .scene .under { position: relative; inset: auto; width: 100%; max-width: 22.5rem; margin: 0 auto; }
     .panel { order: 1; }
     .act { flex: 1 1 auto; justify-content: center; white-space: nowrap; }
-    .scene .under { min-height: 5.25em; color: rgba(255,255,255,0.72); }
+    .scene .under { min-height: 7em; color: rgba(255,255,255,0.72); }
     .split { grid-template-columns: 1fr; gap: 1.5rem; }
     .field { min-height: 6.5rem; }
     /* The comparison on a phone: each row's name on its own line, the three answers under it */
@@ -239,7 +239,6 @@
 
       <div class="tryit">
         <button class="act main" id="play" type="button"><svg width="11" height="12" viewBox="0 0 11 12" aria-hidden="true"><path d="M1.6.3 10.300 5.200a.9.9 0 0 1 0 1.600L1.600 11.700A1 1 0 0 1 0 10.900V1.100A1 1 0 0 1 1.600.3Z"/></svg><span>Play an example</span></button>
-        <button class="act" id="voice" type="button" hidden title="Uses your browser's speech recognition, which may send the audio to the browser's maker. The app never sends your voice anywhere."><svg width="11" height="15" viewBox="0 0 11 15" aria-hidden="true"><path d="M5.500 0A2.500 2.500 0 0 0 3 2.500v4.500a2.500 2.500 0 0 0 5 0V2.500A2.500 2.500 0 0 0 5.500 0ZM.8 6.200a.7.7 0 0 1 .7.7 4 4 0 0 0 8 0 .7.7 0 0 1 1.400 0 5.400 5.400 0 0 1-4.700 5.360V13.600h1.500a.7.7 0 0 1 0 1.400H3.300a.7.7 0 0 1 0-1.400h1.500v-1.340A5.400 5.400 0 0 1 .1 6.900a.7.7 0 0 1 .7-.7Z"/></svg><span>Use my own voice</span></button>
       </div>
 
       <p class="under" id="said" aria-live="polite">Play an example. Then double-click the icon in the menu bar.</p>
@@ -313,51 +312,42 @@
 </footer>
 
 <script>
-// The scene. fn runs a dictation: words show in the pill as they are spoken, then the finished text is pasted.
-// "Use my own voice" swaps the example for the visitor's microphone, through the browser's own speech recognition.
+// The scene. The button runs a dictation: words show in the pill as they are spoken, then the finished text is pasted.
 (() => {
   const takes = [
     { app: "Messages", said: "um so can you uh send me the report by friday, no wait, thursday",
-      typed: "Can you send me the report by Thursday?", clean: true },
+      typed: "Can you send me the report by Thursday?", clean: true,
+      note: "Your AI took out the ums and kept the correction." },
     { app: "Mail", said: "hi ashley thanks for the notes I'll send the revised plan tomorrow morning best sam",
-      typed: "Hi Ashley,\n\nThanks for the notes. I'll send the revised plan tomorrow morning.\n\nBest,\nSam", clean: true },
+      typed: "Hi Ashley,\n\nThanks for the notes. I'll send the revised plan tomorrow morning.\n\nBest,\nSam", clean: true,
+      note: "Laid out as an email, because you were in Mail." },
     { app: "Notes", said: "my address", typed: "221B Baker Street\nLondon NW1 6XE", clean: false,
       note: "That was a snippet: a short phrase you choose stands for a longer text." },
   ];
   const $ = id => document.getElementById(id);
-  const scene = $("scene"), heard = $("heard"), typed = $("typed"), app = $("app"), said = $("said"), play = $("play"), voice = $("voice");
+  const scene = $("scene"), heard = $("heard"), typed = $("typed"), app = $("app"), said = $("said"), play = $("play");
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const wait = ms => new Promise(r => setTimeout(r, ms));
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const touch = matchMedia("(pointer: coarse)").matches, poke = touch ? "tap the icon in the menu bar twice" : "double-click the icon in the menu bar", pokeMe = touch ? "Tap me twice" : "Double-click me";
-  // Browsers' speech services know en-US everywhere but not every English locale (en-AE is refused), so English is asked for as en-US.
-  let lang = /^en\b/i.test(navigator.language || "en") ? "en-US" : navigator.language;
-  let next = 0, skip = false, rec = null, onDevice = false, noteTimer = 0;
+  const touch = matchMedia("(pointer: coarse)").matches, pokeMe = touch ? "Tap me twice" : "Double-click me";
+  let next = 0, skip = false, noteTimer = 0;
 
-  const label = (b, text) => { b.lastElementChild.textContent = text; };
-  function rest() {
-    scene.dataset.state = "idle";
-    label(play, "Play an example"); label(voice, "Use my own voice");
-    play.disabled = voice.disabled = false; voice.classList.remove("on");
-  }
+  const label = text => { play.lastElementChild.textContent = text; };
+  function rest() { scene.dataset.state = "idle"; label(next ? "Play another example" : "Play an example"); }
   function note(text, ms) { // a short message in the pill
     if (!["idle", "note"].includes(scene.dataset.state)) return;
     clearTimeout(noteTimer);
     heard.textContent = text; scene.dataset.state = "note";
     noteTimer = setTimeout(() => scene.dataset.state === "note" && rest(), ms);
   }
-  function begin(appName) {
-    clearTimeout(noteTimer);
-    app.textContent = appName; typed.textContent = ""; heard.textContent = "Listening";
-    scene.dataset.state = "listening";
-  }
 
   async function example() {
-    const t = takes[next];
-    next = (next + 1) % takes.length;
+    const t = takes[next % takes.length];
+    next++;
     skip = false;
-    begin(t.app);
-    label(play, "Skip to the end"); voice.disabled = true;
+    clearTimeout(noteTimer);
+    app.textContent = t.app; typed.textContent = ""; heard.textContent = "Listening";
+    scene.dataset.state = "listening";
+    label("Skip to the end");
     const words = t.said.split(" ");
     await wait(500);
     for (let i = 0; i < words.length && !still; i++) {
@@ -367,58 +357,15 @@
     heard.textContent = t.said;
     if (t.clean) { scene.dataset.state = "cleaning"; heard.textContent = "Cleaning up"; await wait(still ? 0 : 950); }
     typed.textContent = t.typed; // a paste: all at once
-    said.textContent = "You said: “" + t.said + "”. " + (t.note || "");
+    said.textContent = "You said: \u201c" + t.said + "\u201d. " + t.note;
     rest();
-  }
-
-  function listen() {
-    let text = "", failed = "";
-    rec = new SR();
-    rec.continuous = true; rec.interimResults = true; rec.lang = lang;
-    if (onDevice) try { rec.processLocally = true; } catch {}
-    rec.onresult = e => { text = [...e.results].map(r => r[0].transcript).join("").trim(); heard.textContent = text || "Listening"; };
-    rec.onerror = e => { failed = e.error; };
-    rec.onend = () => {
-      rec = null;
-      if (failed === "language-not-supported" && lang !== "en-US") { lang = "en-US"; listen(); return; } // once, in English
-      heardIt(text, failed);
-    };
-    begin("Notes");
-    label(voice, "Done speaking"); voice.classList.add("on"); play.disabled = true;
-    said.textContent = onDevice ? "Listening. Your browser does this part, on this device."
-      : "Listening. On this page your browser does the listening, and it may send the audio to its maker. The app never sends your voice anywhere.";
-    setTimeout(() => rec && rec.stop(), 30000); // half a minute is plenty for a try-out
-    try { rec.start(); } catch { rec = null; heardIt("", "not-allowed"); }
-  }
-  function heardIt(text, failed) {
-    rest();
-    if (text) {
-      typed.textContent = text[0].toUpperCase() + text.slice(1);
-      said.textContent = "That is your browser’s plain transcript. Dictate’s own speech model adds the punctuation, and your AI can take out the ums.";
-    } else if (failed === "not-allowed") {
-      said.textContent = "The microphone is blocked for this page. Allow it in the address bar, then try again.";
-    } else if (failed && failed !== "no-speech" && failed !== "aborted") {
-      said.textContent = ({
-        "service-not-allowed": "This browser\u2019s speech recognition is switched off. Safari needs Dictation turned on in System Settings.",
-        "network": "This browser has no speech service to listen with. Chrome and Safari do.",
-        "audio-capture": "No microphone was found.",
-      }[failed] || "Your browser stopped listening (" + failed + ").") + " Play the example instead.";
-    } else said.textContent = "Didn\u2019t catch anything. Try again.";
   }
 
   play.addEventListener("click", () => {
     if (scene.dataset.state === "listening") skip = true; // a second press finishes, as in the app
     else if (scene.dataset.state !== "cleaning") example();
   });
-  let intro = "Play an example. Then " + poke + ".";
-  if (SR && !navigator.brave) { // Brave has the interface but no speech service behind it: listening always fails there
-    voice.hidden = false;
-    intro = "Play an example, or try it with your own voice. Then " + poke + ".";
-    voice.addEventListener("click", () => { rec ? rec.stop() : scene.dataset.state !== "cleaning" && listen(); });
-    SR.available?.({ langs: [lang], processLocally: true }).then(a => { onDevice = a === "available"; }).catch(() => {});
-  }
-
-  said.textContent = intro;
+  said.textContent = "Play an example. Then " + (touch ? "tap the icon in the menu bar twice." : "double-click the icon in the menu bar.");
 
   // A phone can't install a Mac app: its button sends the page on (AirDrop, Messages) instead of downloading.
   if (navigator.share && touch) {
@@ -457,7 +404,7 @@
   addEventListener("load", () => {
     Object.values(shots).forEach(([src]) => { new Image().src = src; });
     // One dictation plays by itself, so the page shows what the app does before anyone clicks.
-    if (still) { typed.textContent = takes[0].typed; next = 1; }
+    if (still) { typed.textContent = takes[0].typed; next = 1; rest(); }
     else setTimeout(() => scene.dataset.state === "idle" && example(), 1200);
   });
 })();
