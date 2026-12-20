@@ -191,7 +191,7 @@ struct Job {
             }
         }
         Updater.start() // a no-op in builds without the update feed
-        log("started")
+        Diagnostics.launched()
         // Also when a permission is still missing: macOS quits the app after Input Monitoring is granted.
         let missing = !AXIsProcessTrusted() || !CGPreflightListenEventAccess()
             || AVCaptureDevice.authorizationStatus(for: .audio) != .authorized
@@ -205,7 +205,7 @@ struct Job {
         return .terminateNow
     }
 
-    func applicationWillTerminate(_ n: Notification) { AudioMute.restore() }
+    func applicationWillTerminate(_ n: Notification) { AudioMute.restore(); Diagnostics.quit() }
 
     /// Launched from a translocated path, Downloads or the Desktop: updates and launch at login break there.
     /// Shows the alert and returns true when the user chose Quit.

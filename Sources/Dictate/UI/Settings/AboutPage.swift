@@ -20,6 +20,10 @@ struct AboutPage: View {
             CardSection("Dictate") {
                 CardRow(symbol: "info.circle", title: "Version") { Text(version).foregroundStyle(.secondary).textSelection(.enabled) }
                 CardRow(symbol: "checklist", title: "Setup") { Button("Show setup again") { app.openOnboarding() } }
+                CardRow(symbol: "doc.text.magnifyingglass", title: "Log",
+                        detail: "Timings, errors and crashes, for reporting a problem. Never what you said or typed.") {
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([appSupport.appendingPathComponent("dictate.log")]) }
+                }
             }
             CardSection("Updates") {
                 if Updater.isConfigured {
