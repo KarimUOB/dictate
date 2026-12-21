@@ -3,11 +3,12 @@ import Foundation
 // MARK: - Corrections: the one word a person fixed by hand in a dictation just pasted
 
 public enum Corrections {
-    /// The word of `pasted` that `now` (the text around the cursor) has spelled differently, when exactly one
-    /// word was fixed and the fix looks like a spelling of it, not a rewording. nil when the text is unchanged,
-    /// when more changed, or when the windows of `now` disagree about the fix. Case counts ("iphone" -> "iPhone").
+    /// The word of `pasted` that `now` (the text around the cursor) has differently, when exactly one word was
+    /// changed. nil when the text is unchanged, when more changed, or when the windows of `now` disagree about
+    /// the change. Case counts ("iphone" -> "iPhone").
+    /// `similar`: the change looks like a spelling of the same word, not another word ("good" -> "great").
     /// `midSentence`: the fixed word doesn't start a sentence or a line, so a capital on it means a name.
-    public static func find(pasted: String, now: String) -> (heard: String, fixed: String, midSentence: Bool)? {
+    public static func find(pasted: String, now: String) -> (heard: String, fixed: String, midSentence: Bool, similar: Bool)? {
         let p = words(pasted).map(\.core), n = words(now)
         guard p.count >= 3, n.count >= p.count else { return nil }
         var pair: (heard: String, fixed: String, midSentence: Bool)?
@@ -30,8 +31,8 @@ public enum Corrections {
             if let pair, pair != found { return nil }
             pair = found
         }
-        guard let pair, similar(pair.heard, pair.fixed) else { return nil }
-        return pair
+        guard let pair else { return nil }
+        return (pair.heard, pair.fixed, pair.midSentence, similar(pair.heard, pair.fixed))
     }
 
     /// The text's words: each as it stands in the text, and without the punctuation and symbols around it.

@@ -56,6 +56,18 @@ private final class FrontWindow: NSWindow {
             app.panel.tab = tab
             shoot(tab == .home ? "panel" : "panel-\(tab)", PanelView(app: app, panel: app.panel).background(Color(nsColor: .windowBackgroundColor)), nil) // a popover has no backdrop of its own
         }
+        // The pill's shapes, on a mid grey (its glass has nothing behind it here).
+        func pill(_ name: String, _ set: (PillModel) -> Void) {
+            let m = PillModel()
+            m.presented = true
+            set(m)
+            shoot("pill-\(name)", IslandView(model: m).background(Color.gray), Pill.canvas)
+        }
+        pill("message") { $0.state = .message; $0.label = "Didn't catch that" }
+        pill("message-long") { $0.state = .message; $0.label = "Stopped listening after 3 minutes of silence · what you said is in History" }
+        pill("offer") { $0.state = .message; $0.label = "Add “Karim” to your dictionary?"; $0.button = "Add" }
+        pill("offer-long") { $0.state = .message; $0.label = "Write “Kubernetes” when Dictate hears “Cooper Netties”?"; $0.button = "Add" }
+        pill("locked") { $0.state = .listening; $0.locked = true }
         exit(0)
     }
 }

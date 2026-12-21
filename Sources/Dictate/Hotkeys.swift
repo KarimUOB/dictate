@@ -72,9 +72,10 @@ extension App {
         // Space while a push-to-talk recording is held: keep recording after the release; the next press finishes it.
         if code == kSpace, let i = jobs.indices.last, jobs[i].stage == .recording, let t = jobs[i].heldBy, held[t] != nil {
             jobs[i].heldBy = nil
+            jobs[i].locked = true
             lockSpaceDown = true
             log("locked")
-            Sounds.play("Tink")
+            pill.show(jobs[i]) // a lock beside the dots: sounds are muted while recording
             return true
         }
         if code == kSpace, held[.fn] != nil { return press(.fnSpace, binding(.fn), at: now) }
@@ -95,9 +96,9 @@ extension App {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: w)
     }
 
-    /// Reads the text around the cursor and, when exactly one word of the last paste was fixed into something
-    /// that looks like a name or jargon and the dictionary lacks, offers to add it. Nothing is
-    /// stored or logged; password fields are never read.
+    /// Reads the text around the cursor and, when exactly one word of the last paste was fixed by hand, offers
+    /// to remember the fix: a new dictionary word (a name or jargon), or one more mishearing of a word the
+    /// dictionary has. Nothing is stored or logged; password fields are never read.
     func checkCorrection() {
         let s = Store.shared.settings
         guard s.learnCorrections, jobs.isEmpty, let l = learnable else { return }
@@ -106,28 +107,44 @@ extension App {
         Task { @MainActor in
             guard let nearby = await AXContext.read(pid: l.pid, electron: s.useContext)?.nearby,
                   self.jobs.isEmpty, self.learnable?.at == l.at,
-                  let (heard, fixed, mid) = Corrections.find(pasted: l.text, now: nearby) else { return }
-            let lower = fixed.lowercased()
-            guard fixed.contains(where: \.isLetter), !self.offeredWords.contains(lower),
-                  !WordDictionary.shared.entries.contains(where: { $0.term.lowercased() == lower }) else { return }
-            // Worth a dictionary entry: a word no language the person uses knows (most names, jargon), or one
-            // with a capital in the middle of a sentence ("Claude"). Not "there" fixed to "their".
-            let spell = NSSpellChecker.shared
-            let mine = Locale.preferredLanguages.compactMap { id -> String? in // "en-AE" -> "en_GB"
-                let code = id.replacingOccurrences(of: "-", with: "_"), short = String(code.prefix(2))
-                return spell.availableLanguages.first { $0 == code } ?? spell.availableLanguages.first { $0.hasPrefix(short) }
+                  let fix = Corrections.find(pasted: l.text, now: nearby) else { return }
+            let heard = fix.heard, fixed = fix.fixed, lower = fixed.lowercased()
+            // Offered three times and never taken: the person doesn't want this one.
+            guard fixed.contains(where: \.isLetter), self.offered[lower, default: 0] < 3 else { return }
+            let entry = WordDictionary.shared.entries.first { $0.term.lowercased() == lower }
+            // Only a spelling of the same word becomes "write this when you hear that": "John" changed to
+            // "Sarah" is an edit, and such a rule would rewrite every John.
+            let alias = fix.similar && heard.lowercased() != lower
+                && entry?.aliases.contains(where: { $0.lowercased() == heard.lowercased() }) != true
+            if entry != nil {
+                guard alias else { return } // the word is there, and so is this mishearing (or it is none)
+            } else {
+                // Worth an entry: a word no language the person uses knows (most names, jargon), or one with
+                // a capital in the middle of a sentence ("Claude"). Not "there" fixed to "their".
+                let spell = NSSpellChecker.shared
+                let mine = Locale.preferredLanguages.compactMap { id -> String? in // "en-AE" -> "en_GB"
+                    let code = id.replacingOccurrences(of: "-", with: "_"), short = String(code.prefix(2))
+                    return spell.availableLanguages.first { $0 == code } ?? spell.availableLanguages.first { $0.hasPrefix(short) }
+                }
+                let unknown = (mine.isEmpty ? ["en"] : mine).allSatisfy {
+                    spell.checkSpelling(of: lower, startingAt: 0, language: $0, wrap: false, inSpellDocumentWithTag: 0, wordCount: nil).location != NSNotFound
+                }
+                let name = fix.midSentence && fixed.first?.isUppercase == true && fixed.count > 2
+                    && !fixed.contains(where: { "'\u{2019}".contains($0) })
+                guard unknown || name else { return }
             }
-            let unknown = (mine.isEmpty ? ["en"] : mine).allSatisfy {
-                spell.checkSpelling(of: lower, startingAt: 0, language: $0, wrap: false, inSpellDocumentWithTag: 0, wordCount: nil).location != NSNotFound
-            }
-            let name = mid && fixed.first?.isUppercase == true && fixed.count > 2 && !fixed.contains(where: { "'\u{2019}".contains($0) })
-            guard unknown || name else { return }
             self.learnable = nil
-            self.offeredWords.insert(lower)
+            self.offered[lower, default: 0] += 1
             log("correction offered")
-            self.say("Add “\(fixed)” to your dictionary? · click to add", seconds: 8) { [weak self] in
-                let alias = heard.lowercased() == lower ? [] : [heard]
-                WordDictionary.shared.entries.insert(DictEntry(term: fixed, aliases: alias), at: 0)
+            Sounds.play("Glass")
+            let text = entry == nil ? "Add “\(fixed)” to your dictionary?" : "Write “\(fixed)” when Dictate hears “\(heard)”?"
+            self.say(text, seconds: 12, button: "Add") { [weak self] in
+                let words = WordDictionary.shared
+                if let i = words.entries.firstIndex(where: { $0.term.lowercased() == lower }) {
+                    if alias { words.entries[i].aliases.append(heard) }
+                } else {
+                    words.entries.insert(DictEntry(term: fixed, aliases: alias ? [heard] : []), at: 0)
+                }
                 log("correction added")
                 self?.say("Added “\(fixed)”")
             }

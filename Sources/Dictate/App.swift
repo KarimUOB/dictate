@@ -62,6 +62,7 @@ struct Job {
     var live: LiveWords? // its live words (Parakeet dictations, while VAD is loaded)
     var liveText = ""   // the live words so far, for the pill
     var notice: String? // shown in the pill after its paste (clean-up failed: pasted as spoken)
+    var locked = false // a held recording locked on with Space: releasing the shortcut no longer stops it
     var unattended = false // stopped by the silence watch: goes to History only, nobody is there to paste into
 }
 
@@ -122,7 +123,7 @@ struct Job {
     var silence: SilenceWatch? // the recording in progress's, for "Stop listening after silence"
     var learnable: (pid: pid_t, text: String, at: Date)? // the newest dictation's paste, while a fix of one word in it could be offered
     var correctionCheck: DispatchWorkItem? // the check waiting for typing to pause
-    var offeredWords = Set<String>() // lower-cased words offered to the dictionary this run
+    var offered: [String: Int] = [:] // how often each word (lower-cased) was offered to the dictionary this run
     var lockSpaceDown = false // the Space that locked a held recording hasn't come up yet
 
     /// Opened again (Spotlight, Finder) while running: there is no Dock icon, so show Settings.
@@ -940,9 +941,9 @@ struct Job {
     func sayMicDenied() { say("Allow Dictate to use the microphone") { Pane.open(Pane.microphone) } }
 
     /// A message in the pill (see `Pill.say`), unless a recording is under way: that shows the pill.
-    func say(_ text: String, seconds: TimeInterval = 2.5, action: (() -> Void)? = nil) {
+    func say(_ text: String, seconds: TimeInterval = 2.5, button: String? = nil, action: (() -> Void)? = nil) {
         guard !isRecording else { return }
-        pill.say(text, seconds: seconds, action: action)
+        pill.say(text, seconds: seconds, button: button, action: action)
     }
 
     /// A paste that couldn't be sent left the text on the clipboard.

@@ -3,7 +3,7 @@ import Testing
 
 @Suite struct CorrectionsTests {
     private func find(_ pasted: String, _ now: String) -> String? {
-        Corrections.find(pasted: pasted, now: now).map { "\($0.heard)>\($0.fixed)" }
+        Corrections.find(pasted: pasted, now: now).flatMap { $0.similar ? "\($0.heard)>\($0.fixed)" : nil }
     }
 
     @Test(arguments: [
@@ -28,6 +28,12 @@ import Testing
     ])
     func nothingToLearn(pasted: String, now: String) {
         #expect(find(pasted, now) == nil)
+    }
+
+    @Test func anotherWordIsReportedAsNotSimilar() {
+        let fix = Corrections.find(pasted: "My name is Kellyanne today", now: "My name is Karim today")
+        #expect(fix?.fixed == "Karim")
+        #expect(fix?.similar == false)
     }
 
     @Test(arguments: [

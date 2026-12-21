@@ -25,6 +25,8 @@ import SwiftUI
     var elapsed: TimeInterval = 0 // whole seconds recorded (for the card; not shown, so not published)
     @Published var label = "" // shown while cleaning; otherwise what VoiceOver reads for the dots
     @Published var skippable = false // the label skips cleanup when clicked
+    @Published var locked = false    // a held recording locked on with Space: a small lock beside the dots
+    @Published var button: String?   // a message's button ("Add"): what a click on the message does
     @Published var live = false      // a Parakeet dictation with live words
     @Published var expanded = false  // the card with the latest words
     @Published var hovered = false   // the mouse is over the pill: the X shows
@@ -43,12 +45,12 @@ import SwiftUI
 
     /// Everything that changes the pill's shape: a change springs (or, with Reduce Motion, fades).
     struct Form: Hashable {
-        var presented, expanded, hovered: Bool
+        var presented, expanded, hovered, locked: Bool
         var state: State
         var label: String
         var placement: Placement
     }
-    var form: Form { Form(presented: presented, expanded: expanded, hovered: hovered, state: state, label: label, placement: placement) }
+    var form: Form { Form(presented: presented, expanded: expanded, hovered: hovered, locked: locked, state: state, label: label, placement: placement) }
 
     /// The end of `liveText` that fits about three lines of the card, starting at a word.
     var liveTail: String {
@@ -187,6 +189,8 @@ final class IslandPanel: NSPanel {
         case .cleaning: model.state = .cleaning
         }
         model.label = Self.label(job)
+        model.locked = job.locked && job.stage == .recording
+        model.button = nil
         model.skippable = job.stage == .cleaning && job.kind == .dictate
         updateCard()
         present()
@@ -218,7 +222,7 @@ final class IslandPanel: NSPanel {
 
     private static func label(_ job: Job) -> String {
         switch job.stage {
-        case .recording: return "Listening"
+        case .recording: return job.locked ? "Listening, locked on" : "Listening"
         case .transcribing: return "Transcribing"
         case .cleaning:
             switch job.kind {
@@ -230,15 +234,16 @@ final class IslandPanel: NSPanel {
     }
 
     /// A short line in the pill's place for `seconds`, then it shrinks away. `action`: what a click on it does.
-    /// VoiceOver reads it out. Fixed words only, never dictated text.
-    func say(_ text: String, seconds: TimeInterval = 2.5, action: (() -> Void)? = nil) {
+    /// `button`: a button drawn after the line, naming what the click does. VoiceOver reads the line out.
+    /// Fixed words only, never dictated text (a correction's offer names the one word the person typed).
+    func say(_ text: String, seconds: TimeInterval = 2.5, button: String? = nil, action: (() -> Void)? = nil) {
         hideToken += 1; messageToken += 1
         let token = messageToken
         shownID = nil; started = nil
         messageActive = true
         let m = model
-        m.live = false; m.expanded = false; m.liveText = ""; m.skippable = false
-        m.messageAction = action
+        m.live = false; m.expanded = false; m.liveText = ""; m.skippable = false; m.locked = false
+        m.messageAction = action; m.button = action == nil ? nil : button
         m.label = text; m.state = .message
         present()
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
@@ -329,7 +334,7 @@ final class IslandPanel: NSPanel {
     }
 
     private func hitsX(_ p: CGPoint) -> Bool { model.state != .message && model.xRect.insetBy(dx: -4, dy: -4).contains(p) }
-    private func hitsMessage(_ p: CGPoint) -> Bool { model.state == .message && model.messageAction != nil && model.labelRect.contains(p) }
+    private func hitsMessage(_ p: CGPoint) -> Bool { model.state == .message && model.messageAction != nil && model.islandRect.contains(p) }
     private func hitsLabel(_ p: CGPoint) -> Bool { model.skippable && model.labelRect.contains(p) }
 
     /// Window coordinates (bottom-left origin) to the canvas's (top-left).
@@ -392,6 +397,10 @@ struct IslandView: View {
             } else if model.state == .message {
                 messageView
             } else {
+                if model.locked {
+                    Image(systemName: "lock.fill").font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.9)).accessibilityHidden(true)
+                }
                 Dots(levels: model.levels, state: model.state, reduceMotion: reduceMotion)
                     .accessibilityElement()
                     .accessibilityLabel(model.label)
@@ -420,15 +429,28 @@ struct IslandView: View {
         .accessibilityAction { model.skip() }
     }
 
-    /// A message: up to two lines; a click on it runs its action, if it has one.
+    /// A message: up to two lines, as wide as its words (300 pt at most), then its button if it has one.
+    /// A click anywhere on it runs its action.
     private var messageView: some View {
-        Text(model.label)
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(Color.white.opacity(0.92))
-            .lineLimit(2)
-            .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: 300, alignment: .leading)
+        HStack(spacing: 10) {
+            AtMost(width: 300) {
+                Text(model.label)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(0.92))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let button = model.button {
+                Text(button)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.black)
+                    .padding(.horizontal, 9).padding(.vertical, 3)
+                    .background(Capsule().fill(Color.white.opacity(0.92)))
+                    .fixedSize()
+                    .accessibilityHidden(true) // the message itself is the button
+            }
+        }
             .padding(.vertical, 6)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { model.labelRect = $0 }
             .onDisappear { model.labelRect = .null }
@@ -456,6 +478,21 @@ struct IslandView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 14)
             .transition(.opacity)
+    }
+}
+
+/// Its one child, offered `width` at most: a short line stays as narrow as its words, a long one wraps.
+/// (`frame(maxWidth:)` would stretch the short line's pill to the full width.)
+private struct AtMost: Layout {
+    let width: CGFloat
+    private func capped(_ p: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: min(p.width ?? width, width), height: p.height)
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(capped(proposal)) ?? .zero
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 
