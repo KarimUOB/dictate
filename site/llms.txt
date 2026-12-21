@@ -37,7 +37,7 @@ It is a small native Swift app of about 14 MB that lives in the menu bar. It is 
 - **Edit by voice.** Select text, press a shortcut and say what to change.
 - **Translate.** Speak in one language and paste in another.
 - **History.** The last 100 dictations, to copy, paste again or re-clean. It can be switched off.
-- **Clear failure messages.** When something goes wrong, a small pill at the top of the screen says what, for example "Allow Dictate to use the microphone".
+- **Clear failure messages.** When something goes wrong, a small pill at the top of the screen says what, for example "Allow Dictate to use the microphone". Drag the pill to any edge or corner and it stays there.
 
 ## Privacy
 

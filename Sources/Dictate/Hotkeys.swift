@@ -112,26 +112,20 @@ extension App {
             // Offered three times and never taken: the person doesn't want this one.
             guard fixed.contains(where: \.isLetter), self.offered[lower, default: 0] < 3 else { return }
             let entry = WordDictionary.shared.entries.first { $0.term.lowercased() == lower }
-            // Only a spelling of the same word becomes "write this when you hear that": "John" changed to
-            // "Sarah" is an edit, and such a rule would rewrite every John.
-            let alias = fix.similar && heard.lowercased() != lower
+            // "Write this when you hear that" only for a mishearing: a spelling close to the word, or something
+            // that is no word at all ("caswey"). "John" changed to "Sarah" is an edit, and such a rule would
+            // rewrite every John.
+            let alias = heard.lowercased() != lower
                 && entry?.aliases.contains(where: { $0.lowercased() == heard.lowercased() }) != true
+                && (fix.similar || Self.unknownWord(heard.lowercased()))
             if entry != nil {
                 guard alias else { return } // the word is there, and so is this mishearing (or it is none)
             } else {
                 // Worth an entry: a word no language the person uses knows (most names, jargon), or one with
                 // a capital in the middle of a sentence ("Claude"). Not "there" fixed to "their".
-                let spell = NSSpellChecker.shared
-                let mine = Locale.preferredLanguages.compactMap { id -> String? in // "en-AE" -> "en_GB"
-                    let code = id.replacingOccurrences(of: "-", with: "_"), short = String(code.prefix(2))
-                    return spell.availableLanguages.first { $0 == code } ?? spell.availableLanguages.first { $0.hasPrefix(short) }
-                }
-                let unknown = (mine.isEmpty ? ["en"] : mine).allSatisfy {
-                    spell.checkSpelling(of: lower, startingAt: 0, language: $0, wrap: false, inSpellDocumentWithTag: 0, wordCount: nil).location != NSNotFound
-                }
                 let name = fix.midSentence && fixed.first?.isUppercase == true && fixed.count > 2
                     && !fixed.contains(where: { "'\u{2019}".contains($0) })
-                guard unknown || name else { return }
+                guard Self.unknownWord(lower) || name else { return }
             }
             self.learnable = nil
             self.offered[lower, default: 0] += 1
@@ -148,6 +142,18 @@ extension App {
                 log("correction added")
                 self?.say("Added “\(fixed)”")
             }
+        }
+    }
+
+    /// No spell-check language the person uses (the Mac's preferred languages) knows `word`.
+    static func unknownWord(_ word: String) -> Bool {
+        let spell = NSSpellChecker.shared
+        let mine = Locale.preferredLanguages.compactMap { id -> String? in // "en-AE" -> "en_GB"
+            let code = id.replacingOccurrences(of: "-", with: "_"), short = String(code.prefix(2))
+            return spell.availableLanguages.first { $0 == code } ?? spell.availableLanguages.first { $0.hasPrefix(short) }
+        }
+        return (mine.isEmpty ? ["en"] : mine).allSatisfy {
+            spell.checkSpelling(of: word, startingAt: 0, language: $0, wrap: false, inSpellDocumentWithTag: 0, wordCount: nil).location != NSNotFound
         }
     }
 

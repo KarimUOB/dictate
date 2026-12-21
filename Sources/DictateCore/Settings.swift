@@ -13,7 +13,35 @@ public enum Provider: String, Codable, CaseIterable, Sendable {
 public enum Effort: String, Codable, CaseIterable, Sendable { case low, medium, high }
 public enum Style: String, Codable, CaseIterable, Sendable { case standard, casual, formal, email, code }
 /// `auto` = the notch if the screen has one, else the top.
-public enum PillPosition: String, Codable, CaseIterable, Sendable { case auto, top, bottom }
+public enum PillPosition: String, Codable, CaseIterable, Sendable {
+    case auto, top, bottom, topLeft, topRight, left, right, bottomLeft, bottomRight
+
+    /// Where it sits on the screen: 0, 0.5 or 1 across and down (down from the top).
+    public var unit: (x: Double, y: Double) {
+        switch self {
+        case .auto, .top: (0.5, 0)
+        case .topLeft: (0, 0)
+        case .topRight: (1, 0)
+        case .left: (0, 0.5)
+        case .right: (1, 0.5)
+        case .bottomLeft: (0, 1)
+        case .bottom: (0.5, 1)
+        case .bottomRight: (1, 1)
+        }
+    }
+
+    /// The spot nearest a point (the pill's centre as 0...1 of the visible screen, y from the top). Each axis
+    /// snaps to an edge or the middle; the dead centre is no spot, so its axis further from the middle goes to
+    /// its nearer edge (a tie: the vertical one). Never `.auto`.
+    public static func nearest(x: Double, y: Double) -> PillPosition {
+        func snap(_ v: Double) -> Double { v < 1.0 / 3 ? 0 : v > 2.0 / 3 ? 1 : 0.5 }
+        var (sx, sy) = (snap(x), snap(y))
+        if sx == 0.5 && sy == 0.5 {
+            if abs(y - 0.5) >= abs(x - 0.5) { sy = y < 0.5 ? 0 : 1 } else { sx = x < 0.5 ? 0 : 1 }
+        }
+        return allCases.first { $0 != .auto && $0.unit == (sx, sy) }!
+    }
+}
 public enum Action: String, Codable, CaseIterable, Sendable { case dictate, dictateArabic, edit, translate, pasteLast, undoLast, copyLast, cancel, pressEnter }
 /// `mouse(button:)` is the 0-based button number, so 3 = mouse 4.
 public enum Trigger: Codable, Hashable, Sendable { case fn, key(code: Int, modifiers: UInt64), mouse(button: Int) }

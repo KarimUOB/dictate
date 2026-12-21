@@ -4,20 +4,20 @@ import SwiftUI
 
 // MARK: - The pill: a small glass capsule (spec §4 rules 1–2)
 // The menu-bar panel's look: translucent dark glass, a hairline border, white content. On a notched screen
-// (pill position Automatic) it floats just under the notch, centred on it; elsewhere 8 pt under the menu bar,
-// or 80 pt above the bottom of the screen. It shows the newest dictation: listening (five white dots that move
+// (pill position Automatic) it floats just under the notch, centred on it; elsewhere it sits at one of eight
+// spots around the visible screen (Settings, or drag it: it snaps to the nearest). It shows the newest dictation: listening (five white dots that move
 // with the voice), transcribing (the dots rest and a slow pulse runs through them), cleaning (a slow shimmer
 // on the word). A Parakeet dictation that has recorded 10 s grows into a card with its latest words. Shape
 // changes spring; with Reduce Motion they fade and the dots follow the voice without bouncing. When the
 // dictation is done the pill shrinks away.
-// Clicks go through the panel except on the X (shown while the mouse is over the pill) and, while a dictation
-// is cleaning, its label. A message (a short line for 2.5 s: what went wrong, and what to do) takes the
+// Clicks go through the panel except while the mouse is over the pill: a press there drags it, and a click
+// (released without moving) on the X (shown while the mouse is over the pill) or, while a dictation is
+// cleaning, its label runs that. A message (a short line for 2.5 s: what went wrong, and what to do) takes the
 // pill's place; with an action, a click on it runs that.
 
 /// What the pill shows. Set by `Pill`, on the main thread.
 @MainActor final class PillModel: ObservableObject {
     enum State { case idle, listening, transcribing, cleaning, message }
-    enum Placement: Hashable { case top, bottom }
 
     @Published var state = State.idle
     @Published var liveText = ""
@@ -31,7 +31,7 @@ import SwiftUI
     @Published var expanded = false  // the card with the latest words
     @Published var hovered = false   // the mouse is over the pill: the X shows
     @Published var presented = false // false: shrunk to a dot (or into the notch) and transparent
-    @Published var placement = Placement.top
+    @Published var placement = PillPosition.top // where it sits; never .auto
 
     // What the X and the label do, for VoiceOver (mouse clicks go through `Pill.click`). Set by `Pill`.
     var cancel: () -> Void = {}
@@ -48,7 +48,7 @@ import SwiftUI
         var presented, expanded, hovered, locked: Bool
         var state: State
         var label: String
-        var placement: Placement
+        var placement: PillPosition
     }
     var form: Form { Form(presented: presented, expanded: expanded, hovered: hovered, locked: locked, state: state, label: label, placement: placement) }
 
@@ -62,17 +62,17 @@ import SwiftUI
     }
 }
 
-/// The panel the island lives in: never key, may sit over the menu bar, and hands its clicks to `onClick`
-/// (window coordinates) instead of to the view.
+/// The panel the island lives in: never key, may sit over the menu bar, and hands its left-button events to
+/// `onMouse` instead of to the view.
 final class IslandPanel: NSPanel {
-    var onClick: ((NSPoint) -> Void)?
+    var onMouse: ((NSEvent) -> Void)?
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
-        case .leftMouseDown: onClick?(event.locationInWindow)
-        case .leftMouseUp, .leftMouseDragged, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp: break
+        case .leftMouseDown, .leftMouseDragged, .leftMouseUp: onMouse?(event)
+        case .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp: break
         default: super.sendEvent(event)
         }
     }
@@ -82,8 +82,9 @@ final class IslandPanel: NSPanel {
     /// The panel's size: room for the card and its shadow. Transparent outside the pill.
     static let canvas = CGSize(width: 400, height: 170)
     static let topGap: CGFloat = 8     // under the menu bar, or the notch
-    static let bottomGap: CGFloat = 80 // .bottom: above the bottom of the visible screen
+    static let bottomGap: CGFloat = 80 // the bottom spots: above the bottom of the visible screen
     static let shadowRoom: CGFloat = 14
+    static let sideGap: CGFloat = 12   // between a left or right spot and the screen's edge
 
     let model = PillModel()
     var onCancel: (() -> Void)?
@@ -97,13 +98,14 @@ final class IslandPanel: NSPanel {
     private var messageToken = 0 // a newer message or dictation cancels a message's timer
     var current: () -> Job? = { nil } // the newest dictation in progress (set by App)
     private var messageActive = false // a message is on show: `hide` waits for its timer
+    private var press: (mouse: NSPoint, origin: NSPoint, dragging: Bool)? // the left button is down on the pill
 
     init() {
         host = NSHostingView(rootView: IslandView(model: model))
         host.sizingOptions = []
         host.frame = NSRect(origin: .zero, size: Self.canvas)
         panel = Pill.makePanel(host)
-        panel.onClick = { [weak self] p in self?.click(p) }
+        panel.onMouse = { [weak self] e in self?.mouse(e) }
         model.cancel = { [weak self] in self?.onCancel?() }
         model.skip = { [weak self] in if self?.model.skippable == true { self?.onSkip?() } }
         // A display change can leave the panel stuck off the active Space; rebuild it.
@@ -121,7 +123,7 @@ final class IslandPanel: NSPanel {
     private func rebuild() {
         panel.orderOut(nil)
         panel = Pill.makePanel(host)
-        panel.onClick = { [weak self] p in self?.click(p) }
+        panel.onMouse = { [weak self] e in self?.mouse(e) }
     }
 
     private static func makePanel(_ view: NSView) -> IslandPanel {
@@ -139,25 +141,25 @@ final class IslandPanel: NSPanel {
         return panel
     }
 
-    /// On the screen with the mouse: under the notch (Automatic, notched screen), under the menu bar, or near
-    /// the bottom.
-    private func place() {
+    /// On the screen with the mouse: under the notch (Automatic, notched screen), else at the chosen spot.
+    /// `animated`: glides there (after a drop).
+    private func place(animated: Bool = false) {
         let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main ?? NSScreen.screens[0]
         let size = Self.canvas, vf = screen.visibleFrame
         let origin: NSPoint
-        switch Store.shared.settings.pillPosition {
-        case .auto where Self.notch(of: screen) != nil:
-            let n = Self.notch(of: screen)!
+        let position = Store.shared.settings.pillPosition
+        if position == .auto, let n = Self.notch(of: screen) {
             model.placement = .top
             origin = NSPoint(x: n.midX - size.width / 2, y: screen.frame.maxY - n.height - Self.topGap - size.height)
-        case .bottom:
-            model.placement = .bottom
-            origin = NSPoint(x: vf.midX - size.width / 2, y: vf.minY + Self.bottomGap - Self.shadowRoom)
-        default:
-            model.placement = .top
-            origin = NSPoint(x: vf.midX - size.width / 2, y: vf.maxY - Self.topGap - size.height)
+        } else {
+            let spot = position == .auto ? PillPosition.top : position, u = spot.unit
+            model.placement = spot
+            let y = u.y == 0 ? vf.maxY - Self.topGap - size.height
+                : u.y == 1 ? vf.minY + Self.bottomGap - Self.shadowRoom
+                : vf.midY - size.height / 2
+            origin = NSPoint(x: vf.minX + Self.sideGap + (vf.width - 2 * Self.sideGap - size.width) * u.x, y: y)
         }
-        panel.setFrame(NSRect(origin: origin, size: size), display: false)
+        panel.setFrame(NSRect(origin: origin, size: size), display: true, animate: animated)
     }
 
     /// The notch's height and centre, or nil for a screen without one.
@@ -295,6 +297,7 @@ final class IslandPanel: NSPanel {
             self.timer?.invalidate()
             self.timer = nil
             self.panel.orderOut(nil)
+            self.press = nil
             let m = self.model
             m.state = .idle; m.liveText = ""; m.live = false; m.expanded = false; m.hovered = false; m.elapsed = 0
             m.levels = [CGFloat](repeating: 0, count: m.levels.count)
@@ -309,17 +312,53 @@ final class IslandPanel: NSPanel {
         trackMouse()
     }
 
-    /// The X shows while the mouse is over the pill; the panel takes clicks only on the X and on a
-    /// skippable label.
+    /// The X shows while the mouse is over the pill; the panel takes mouse events anywhere on the island
+    /// (a press there drags it). Not while a press is in progress.
     private func trackMouse() {
+        if press != nil {
+            if NSEvent.pressedMouseButtons & 1 == 0 { press = nil } // the release went missing: don't stay stuck
+            return
+        }
         let p = canvasPoint(panel.convertPoint(fromScreen: NSEvent.mouseLocation))
         let over = model.presented && model.islandRect.contains(p)
         if over != model.hovered {
             model.hovered = over
             if !over { model.xRect = .null }
         }
-        let takes = over && (hitsX(p) || hitsLabel(p) || hitsMessage(p))
-        if panel.ignoresMouseEvents == takes { panel.ignoresMouseEvents = !takes }
+        if panel.ignoresMouseEvents == over { panel.ignoresMouseEvents = !over }
+    }
+
+    /// Press, drag (after 4 pt), release: a drag moves the panel and drops it on the nearest spot; a click
+    /// is handled on release.
+    private func mouse(_ event: NSEvent) {
+        let m = NSEvent.mouseLocation
+        switch event.type {
+        case .leftMouseDown: press = (m, panel.frame.origin, false)
+        case .leftMouseDragged:
+            guard var pr = press else { return }
+            if !pr.dragging && hypot(m.x - pr.mouse.x, m.y - pr.mouse.y) >= 4 { pr.dragging = true; press = pr }
+            if pr.dragging { panel.setFrameOrigin(NSPoint(x: pr.origin.x + m.x - pr.mouse.x, y: pr.origin.y + m.y - pr.mouse.y)) }
+        case .leftMouseUp:
+            guard let pr = press else { return }
+            press = nil
+            if pr.dragging { drop() } else { click(event.locationInWindow) }
+        default: break
+        }
+    }
+
+    /// Snaps the dragged pill to the nearest spot, remembers it and glides there.
+    private func drop() {
+        let r = model.islandRect, f = panel.frame
+        let c = NSPoint(x: f.minX + r.midX, y: f.minY + Self.canvas.height - r.midY)
+        let screen = NSScreen.screens.first(where: { $0.frame.contains(c) })
+            ?? NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main ?? NSScreen.screens[0]
+        let vf = screen.visibleFrame
+        let spot = PillPosition.nearest(x: min(max((c.x - vf.minX) / vf.width, 0), 1),
+                                        y: min(max((vf.maxY - c.y) / vf.height, 0), 1))
+        Store.shared.settings.pillPosition = spot
+        log("pill moved to \(spot.rawValue)")
+        model.placement = spot
+        place(animated: true)
     }
 
     private func click(_ windowPoint: NSPoint) {
@@ -352,18 +391,22 @@ struct IslandView: View {
     private static let cardWidth: CGFloat = 360
 
     private var spring: Animation { .spring(response: 0.3, dampingFraction: 0.75) }
-    private var bottom: Bool { model.placement == .bottom }
+    private var unit: (x: Double, y: Double) { model.placement.unit }
+    private var alignment: Alignment {
+        Alignment(horizontal: unit.x == 0 ? .leading : unit.x == 1 ? .trailing : .center,
+                  vertical: unit.y == 0 ? .top : unit.y == 1 ? .bottom : .center)
+    }
 
     var body: some View {
-        ZStack(alignment: bottom ? .bottom : .top) {
+        ZStack(alignment: alignment) {
             if reduceMotion {
                 island.id(model.form).transition(.opacity) // a plain fade between shapes
             } else {
                 island
             }
         }
-        .padding(.bottom, bottom ? Pill.shadowRoom : 0)
-        .frame(width: Pill.canvas.width, height: Pill.canvas.height, alignment: bottom ? .bottom : .top)
+        .padding(.bottom, unit.y == 1 ? Pill.shadowRoom : 0)
+        .frame(width: Pill.canvas.width, height: Pill.canvas.height, alignment: alignment)
         .coordinateSpace(.named(Self.space))
         .animation(reduceMotion ? .easeInOut(duration: 0.2) : spring, value: model.form)
         .animation(reduceMotion ? nil : spring, value: model.liveText)
@@ -384,7 +427,7 @@ struct IslandView: View {
         .glassEffect(.regular, in: shape)
         .overlay(shape.strokeBorder(Color.white.opacity(increased ? 0.6 : 0.14), lineWidth: 1))
         .environment(\.colorScheme, .dark)
-        .scaleEffect(model.presented || reduceMotion ? 1 : 0.3, anchor: bottom ? .bottom : .top)
+        .scaleEffect(model.presented || reduceMotion ? 1 : 0.3, anchor: UnitPoint(x: unit.x, y: unit.y))
         .opacity(model.presented ? 1 : 0)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { model.islandRect = $0 }
     }

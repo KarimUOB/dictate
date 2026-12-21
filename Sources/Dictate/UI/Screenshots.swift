@@ -68,6 +68,7 @@ private final class FrontWindow: NSWindow {
         pill("offer") { $0.state = .message; $0.label = "Add “Karim” to your dictionary?"; $0.button = "Add" }
         pill("offer-long") { $0.state = .message; $0.label = "Write “Kubernetes” when Dictate hears “Cooper Netties”?"; $0.button = "Add" }
         pill("locked") { $0.state = .listening; $0.locked = true }
+        pill("bottom-right") { $0.state = .listening; $0.placement = .bottomRight }
         exit(0)
     }
 }

@@ -96,7 +96,7 @@ The default shortcut is **fn**. Tap to start and tap again to finish, or hold wh
 
 If you dictate with **fn**, set **System Settings → Keyboard → Press 🌐 key to: Do Nothing**, so macOS doesn't open its own dictation or emoji picker. Dictate reminds you if it's still set.
 
-When something goes wrong, the pill at the top of the screen says what, for example "Allow Dictate to use the microphone" or "Clean-up failed (key rejected): pasted as spoken".
+The pill sits at the top of the screen by default; drag it to any edge or corner (or pick a spot in Settings → General) and it stays there. When something goes wrong, it says what, for example "Allow Dictate to use the microphone" or "Clean-up failed (key rejected): pasted as spoken".
 
 ## AI cleanup (optional)
 

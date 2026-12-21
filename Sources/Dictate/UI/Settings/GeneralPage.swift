@@ -13,11 +13,17 @@ struct GeneralPage: View {
         CardPage {
             CardSection("Feedback") {
                 ToggleRow(symbol: "speaker.wave.2", title: "Play sounds", isOn: $store.settings.sounds)
-                CardRow(symbol: "capsule", title: "Pill position", detail: "Automatic sits just under the notch on screens that have one.") {
+                CardRow(symbol: "capsule", title: "Pill position", detail: "Automatic sits just under the notch on screens that have one. You can also drag the pill to move it.") {
                     Picker("Pill position", selection: $store.settings.pillPosition) {
                         Text("Automatic").tag(PillPosition.auto)
-                        Text("Top of the screen").tag(PillPosition.top)
-                        Text("Bottom of the screen").tag(PillPosition.bottom)
+                        Text("Top").tag(PillPosition.top)
+                        Text("Top left").tag(PillPosition.topLeft)
+                        Text("Top right").tag(PillPosition.topRight)
+                        Text("Left").tag(PillPosition.left)
+                        Text("Right").tag(PillPosition.right)
+                        Text("Bottom").tag(PillPosition.bottom)
+                        Text("Bottom left").tag(PillPosition.bottomLeft)
+                        Text("Bottom right").tag(PillPosition.bottomRight)
                     }
                     .labelsHidden().fixedSize()
                 }

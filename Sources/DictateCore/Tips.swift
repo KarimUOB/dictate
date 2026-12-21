@@ -58,6 +58,8 @@ public enum Tips {
 
         Tip(.general, "square.stack.3d.up", "Don't wait for the last one",
             "Set Tap while processing to Start a new recording and you can dictate again at once. Dictations paste in the order you spoke them."),
+        Tip(.general, "capsule", "Put the pill where you look",
+            "Drag the pill to any edge or corner of the screen; it stays there."),
         Tip(.general, "moon.zzz", "Forgot to stop?",
             "Dictate stops listening after a few minutes of silence and keeps what you said in History. Pick how long in General."),
         Tip(.general, "speaker.slash", "Music playing?",
