@@ -15,7 +15,7 @@ extension App {
         guard s.showTips, jobs.isEmpty, !isRecording, Nudges.mayShow(n, shown: s.nudgesShown, now: Date()) else { return }
         Store.shared.settings.nudgesShown[n.rawValue, default: []].append(Date())
         log("nudge \(n.rawValue)")
-        say(text, seconds: 10, button: button, action: action.map { act in {
+        say(text, seconds: 10, icon: "lightbulb.fill", button: button, action: action.map { act in {
             Store.shared.settings.nudgesShown[n.rawValue] = Array(repeating: Date(), count: Nudges.showings)
             act()
         } })

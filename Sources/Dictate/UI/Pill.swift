@@ -27,6 +27,7 @@ import SwiftUI
     @Published var skippable = false // the label skips cleanup when clicked
     @Published var locked = false    // a held recording locked on with Space: a small lock beside the dots
     @Published var button: String?   // a message's button ("Add"): what a click on the message does
+    @Published var icon: String?     // a message's symbol, before its line (a tip's light bulb)
     @Published var live = false      // a Parakeet dictation with live words
     @Published var expanded = false  // the card with the latest words
     @Published var hovered = false   // the mouse is over the pill: the X shows
@@ -192,7 +193,7 @@ final class IslandPanel: NSPanel {
         }
         model.label = Self.label(job)
         model.locked = job.locked && job.stage == .recording
-        model.button = nil
+        model.button = nil; model.icon = nil
         model.skippable = job.stage == .cleaning && job.kind == .dictate
         updateCard()
         present()
@@ -238,14 +239,14 @@ final class IslandPanel: NSPanel {
     /// A short line in the pill's place for `seconds`, then it shrinks away. `action`: what a click on it does.
     /// `button`: a button drawn after the line, naming what the click does. VoiceOver reads the line out.
     /// Fixed words only, never dictated text (a correction's offer names the one word the person typed).
-    func say(_ text: String, seconds: TimeInterval = 2.5, button: String? = nil, action: (() -> Void)? = nil) {
+    func say(_ text: String, seconds: TimeInterval = 2.5, icon: String? = nil, button: String? = nil, action: (() -> Void)? = nil) {
         hideToken += 1; messageToken += 1
         let token = messageToken
         shownID = nil; started = nil
         messageActive = true
         let m = model
         m.live = false; m.expanded = false; m.liveText = ""; m.skippable = false; m.locked = false
-        m.messageAction = action; m.button = action == nil ? nil : button
+        m.messageAction = action; m.button = action == nil ? nil : button; m.icon = icon
         m.label = text; m.state = .message
         present()
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
@@ -482,6 +483,11 @@ struct IslandView: View {
     /// A click anywhere on it runs its action.
     private var messageView: some View {
         HStack(spacing: 10) {
+            if let icon = model.icon {
+                // A yellow fill cut to the symbol's shape: the glass draws a symbol's own colour as plain white.
+                let symbol = Image(systemName: icon).font(.system(size: 13, weight: .semibold))
+                symbol.hidden().overlay(Color.yellow.mask(symbol)).accessibilityHidden(true)
+            }
             AtMost(width: 300) {
                 Text(model.label)
                     .font(.system(size: 12, weight: .medium))

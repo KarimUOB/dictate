@@ -67,9 +67,10 @@ private final class FrontWindow: NSWindow {
         pill("message-long") { $0.state = .message; $0.label = "Stopped listening after 3 minutes of silence · what you said is in History" }
         pill("offer") { $0.state = .message; $0.label = "Add “Karim” to your dictionary?"; $0.button = "Add" }
         pill("offer-long") { $0.state = .message; $0.label = "Write “Kubernetes” when Dictate hears “Cooper Netties”?"; $0.button = "Add" }
-        pill("nudge") { $0.state = .message; $0.label = "You press Enter after dictating in Slack. Dictate can press it for you."; $0.button = "Turn on" }
+        pill("nudge") { $0.state = .message; $0.label = "You press Enter after dictating in Slack. Dictate can press it for you."; $0.icon = "lightbulb.fill"; $0.button = "Turn on" }
         pill("locked") { $0.state = .listening; $0.locked = true }
         pill("bottom-right") { $0.state = .listening; $0.placement = .bottomRight }
+        pill("nudge-plain") { $0.state = .message; $0.label = "Long one? While holding the shortcut, press Space to keep recording hands-free."; $0.icon = "lightbulb.fill" }
         exit(0)
     }
 }

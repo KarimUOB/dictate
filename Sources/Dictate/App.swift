@@ -951,9 +951,9 @@ struct Job {
     func sayMicDenied() { say("Allow Dictate to use the microphone") { Pane.open(Pane.microphone) } }
 
     /// A message in the pill (see `Pill.say`), unless a recording is under way: that shows the pill.
-    func say(_ text: String, seconds: TimeInterval = 2.5, button: String? = nil, action: (() -> Void)? = nil) {
+    func say(_ text: String, seconds: TimeInterval = 2.5, icon: String? = nil, button: String? = nil, action: (() -> Void)? = nil) {
         guard !isRecording else { return }
-        pill.say(text, seconds: seconds, button: button, action: action)
+        pill.say(text, seconds: seconds, icon: icon, button: button, action: action)
     }
 
     /// A paste that couldn't be sent left the text on the clipboard.
