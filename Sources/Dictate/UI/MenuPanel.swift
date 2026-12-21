@@ -17,7 +17,6 @@ import SwiftUI
     @Published var micSilent = false // the last recording was exact zeros
     @Published var globeConflict = false // dictating with fn while macOS gives the 🌐 key a job: checked at each open
     @Published var tab = PanelTab.home
-    @Published var tipIndex = Int.random(in: 0..<Tips.all.count) // the tip on Home; the next one at every open
     /// The app in front when the panel opened, while it is open; nil if that was Dictate.
     private(set) var covered: NSRunningApplication?
     private let popover = NSPopover()
@@ -47,7 +46,6 @@ import SwiftUI
             popover.contentViewController = host
         }
         tab = .home // every open starts on Home
-        tipIndex = (tipIndex + 1) % Tips.all.count
         globeConflict = GlobeKey.conflicts(usageType: UserDefaults(suiteName: "com.apple.HIToolbox")?.object(forKey: "AppleFnUsageType") as? Int,
                                            usesFn: Store.shared.settings.shortcuts.contains { $0.trigger == .fn })
         let front = NSWorkspace.shared.frontmostApplication
@@ -169,7 +167,6 @@ struct PanelView: View {
             .frame(maxHeight: 440)
             .fixedSize(horizontal: false, vertical: true) // as tall as the tab, up to 440, then it scrolls
             // Under the scroll, so a warning card on Home never pushes it out of sight.
-            if panel.tab == .home && store.settings.showTips { tipCard }
             HStack(spacing: 12) {
                 Button { app.openSettingsWindow() } label: { Label("Settings", systemImage: "gearshape") }
                     .keyboardShortcut(",")
@@ -179,28 +176,6 @@ struct PanelView: View {
         }
         .padding(16)
         .frame(width: 360)
-    }
-
-    /// One tip, the next at every open. A click opens them all.
-    private var tipCard: some View {
-        let tip = Tips.all[panel.tipIndex % Tips.all.count]
-        return Button { app.openFromPanel(.tips) } label: {
-            Card(padding: 10) {
-                HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: "lightbulb.fill").font(.caption).foregroundStyle(.yellow).accessibilityHidden(true)
-                    (Text(tip.title).fontWeight(.semibold) + Text("  " + tip.text))
-                        .font(.caption).foregroundStyle(.secondary)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help("All tips")
-        .accessibilityLabel("Tip: \(tip.title). \(tip.text)")
-        .accessibilityHint("Opens all tips")
     }
 
     private var status: String {

@@ -11,7 +11,7 @@ import Testing
         for topic in Tip.Topic.allCases { #expect(!Tips.about(topic).isEmpty, "\(topic)") }
     }
 
-    /// A tip has to fit the pill and the panel.
+    /// A tip is one short line on the Tips page.
     @Test func tipsAreShort() {
         for tip in Tips.all {
             #expect(tip.text.count <= 150, "\(tip.title)")

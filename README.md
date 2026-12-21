@@ -134,7 +134,7 @@ The Parakeet models are by NVIDIA and Cohere Transcribe is by Cohere, converted 
 
 ## Tips
 
-**Settings → Tips** lists the things that are easy to miss (double-click the menu-bar icon to copy your latest dictation, click the pill to skip cleanup, say "no wait" to correct yourself) and the fixes for common problems. One tip shows in the menu-bar panel; the switch at the top of the Tips page turns them off. The same switch covers nudges: now and then, right after you do something a feature would have done better (pressing Enter after every dictation, a long recording, the same text a third time), a tip appears in the pill, at most two per feature and one every 15 minutes.
+**Settings → Tips** lists the things that are easy to miss (double-click the menu-bar icon to copy your latest dictation, click the pill to skip cleanup, say "no wait" to correct yourself) and the fixes for common problems. Tips also come to you: now and then, right after you do something a feature would have done better (pressing Enter after every dictation, a long recording, the same text a third time), a tip appears in the pill, at most two per feature and one every 15 minutes. The switch at the top of the Tips page turns them off.
 
 ## Building from source
 

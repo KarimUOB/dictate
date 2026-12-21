@@ -118,7 +118,7 @@ public struct Settings: Codable, Equatable, Sendable {
     public var autoInstallUpdates = false
     public var keepRecordingsForAB = false
     public var saveHistory = true // the last 100 dictations are kept in history.json
-    public var showTips = true // a tip in the menu-bar panel and in the pill
+    public var showTips = true // tips in the pill (nudges)
     public var sendBySaying = false // a dictation ending in "send it" or "press enter" is sent with Enter
     public var scratchBySaying = false // a dictation starting with "scratch that" replaces the one before it
     public var learnCorrections = true // a word fixed by hand right after a paste is offered to the dictionary
