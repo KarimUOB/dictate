@@ -315,8 +315,14 @@ final class IslandPanel: NSPanel {
     /// The X shows while the mouse is over the pill; the panel takes mouse events anywhere on the island
     /// (a press there drags it). Not while a press is in progress.
     private func trackMouse() {
-        if press != nil {
-            if NSEvent.pressedMouseButtons & 1 == 0 { press = nil } // the release went missing: don't stay stuck
+        if let pr = press {
+            // The button is up but its release hasn't arrived: it is still queued behind the drag's events (this
+            // timer can run first, most often while the pill is slow to move), or it went missing. Finish the
+            // drag here, or the pill would stay where it was let go; the late release then finds no press.
+            if NSEvent.pressedMouseButtons & 1 == 0 {
+                press = nil
+                if pr.dragging { drop() }
+            }
             return
         }
         let p = canvasPoint(panel.convertPoint(fromScreen: NSEvent.mouseLocation))
