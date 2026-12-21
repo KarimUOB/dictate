@@ -119,7 +119,7 @@ import Testing
         s.apiBaseURL = "http://localhost:9999/v1"
         s.apiModel = "llama-x"
         s.skipShortDictations = false
-        s.appRules = [AppRule(bundleID: "com.example", name: "Example", autoSend: false, style: .code)]
+        s.appRules = [AppRule(bundleID: "com.example", name: "Example", autoSend: false, style: .code, arabic: true)]
         s.autoSendURLs = ["localhost:3000"]
         s.useContext = false
         s.translateTo = "French"
@@ -138,6 +138,8 @@ import Testing
         s.saveHistory = false
         s.stopAfterSilenceMinutes = 10
         s.showTips = false
+        s.sendBySaying = true
+        s.learnCorrections = false
         s.onboardingDone = true
         s.modelApproved = false
         // Every field must differ from its default, or a key that init(from:) forgets to read goes unnoticed.
@@ -195,6 +197,21 @@ import Testing
     @Test func historySavingIsOnByDefaultAndOldFilesKeepIt() throws {
         #expect(Settings.defaults.saveHistory)
         #expect(try decode(#"{"sounds":false}"#).saveHistory)
+    }
+
+    @Test func sendBySayingIsOffAndLearningCorrectionsOnAndOldFilesKeepThem() throws {
+        #expect(!Settings.defaults.sendBySaying && Settings.defaults.learnCorrections)
+        let old = try decode(#"{"sounds":false}"#)
+        #expect(!old.sendBySaying && old.learnCorrections)
+        let set = try decode(#"{"sendBySaying":true,"learnCorrections":false}"#)
+        #expect(set.sendBySaying && !set.learnCorrections)
+    }
+
+    @Test func appRuleLanguageIsOptionalAndOldRulesFollowTheToggle() throws {
+        let old = try JSONDecoder().decode(AppRule.self, from: Data(#"{"bundleID":"a.b","name":"A","autoSend":false,"style":"standard"}"#.utf8))
+        #expect(old.arabic == nil)
+        let set = try decode(#"{"appRules":[{"bundleID":"a.b","name":"A","autoSend":false,"style":"standard","arabic":true}]}"#)
+        #expect(set.appRules.first?.arabic == true)
     }
 
     @Test func stopAfterSilenceIsThreeMinutesAndOldFilesKeepIt() throws {

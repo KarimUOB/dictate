@@ -33,8 +33,9 @@ public struct AppRule: Codable, Equatable, Sendable {
     public var name: String
     public var autoSend: Bool
     public var style: Style
-    public init(bundleID: String, name: String, autoSend: Bool, style: Style) {
-        self.bundleID = bundleID; self.name = name; self.autoSend = autoSend; self.style = style
+    public var arabic: Bool? // nil = follow the Arabic toggle, true = always Arabic, false = always English
+    public init(bundleID: String, name: String, autoSend: Bool, style: Style, arabic: Bool? = nil) {
+        self.bundleID = bundleID; self.name = name; self.autoSend = autoSend; self.style = style; self.arabic = arabic
     }
 }
 
@@ -90,6 +91,8 @@ public struct Settings: Codable, Equatable, Sendable {
     public var keepRecordingsForAB = false
     public var saveHistory = true // the last 100 dictations are kept in history.json
     public var showTips = true // a tip under each Settings page and one in the menu-bar panel
+    public var sendBySaying = false // a dictation ending in "send it" or "press enter" is sent with Enter
+    public var learnCorrections = true // a word fixed by hand right after a paste is offered to the dictionary
     public var onboardingDone = false
     /// False only on a fresh install, until the user presses Download in setup: the speech model isn't
     /// downloaded before that. True for every existing settings file (a missing key keeps this default).
@@ -177,6 +180,8 @@ public extension Settings {
         read(.keepRecordingsForAB, &keepRecordingsForAB)
         read(.saveHistory, &saveHistory)
         read(.showTips, &showTips)
+        read(.sendBySaying, &sendBySaying)
+        read(.learnCorrections, &learnCorrections)
         read(.onboardingDone, &onboardingDone)
         read(.modelApproved, &modelApproved)
     }

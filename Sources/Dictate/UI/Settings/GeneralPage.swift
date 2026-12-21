@@ -46,6 +46,9 @@ struct GeneralPage: View {
                     .labelsHidden().fixedSize()
                 }
                 ToggleRow(symbol: "waveform.badge.plus", title: "Boost quiet speech", isOn: $store.settings.boostQuietSpeech)
+                ToggleRow(symbol: "paperplane.circle", title: "Say “send it” to send",
+                          detail: "End a dictation with “send it” or “press enter”, after a pause, and Dictate presses Enter after pasting.",
+                          isOn: $store.settings.sendBySaying)
                 CardRow(symbol: "hand.tap", title: "Tap while processing") {
                     Picker("Tap while processing", selection: $store.settings.tapWhileProcessing) {
                         Text("Skip cleanup and paste raw").tag(TapWhileProcessing.skipCleanup)

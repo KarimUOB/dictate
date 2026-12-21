@@ -53,6 +53,8 @@ public enum Tips {
             "Give Press Enter a mouse button: dictate with one button, send with the other."),
         Tip(.shortcuts, "timer", "One for short, one for long",
             "Set one shortcut to Hold for quick phrases and another to Tap for long dictations."),
+        Tip(.shortcuts, "lock", "Lock a long one",
+            "Holding the shortcut and it's turning into a long one? Press Space to keep recording hands-free, then press the shortcut to finish."),
 
         Tip(.general, "square.stack.3d.up", "Don't wait for the last one",
             "Set Tap while processing to Start a new recording and you can dictate again at once. Dictations paste in the order you spoke them."),
@@ -60,6 +62,8 @@ public enum Tips {
             "Dictate stops listening after a few minutes of silence and keeps what you said in History. Pick how long in General."),
         Tip(.general, "speaker.slash", "Music playing?",
             "Turn on Mute audio while recording so the microphone doesn't pick it up."),
+        Tip(.general, "paperplane.circle", "Say it to send it",
+            "Turn on Say \"send it\" to send in General, then end a dictation with \"send it\" after a pause and Dictate presses Enter."),
         Tip(.general, "doc.on.clipboard", "Never lose a dictation",
             "Turn on Keep each dictation on the clipboard, and ⌘V pastes it if it missed the text box."),
 
@@ -94,6 +98,8 @@ public enum Tips {
             "Right-click a dictation in the menu-bar panel's History and choose Add Word to Dictionary."),
         Tip(.vocabulary, "curlybraces", "Snippets that fill themselves in",
             "Put {date}, {time} or {clipboard} in a snippet's text."),
+        Tip(.vocabulary, "wand.and.stars", "It learns from your fixes",
+            "Fix a misheard name right after it is pasted and Dictate offers to add it to the dictionary."),
         Tip(.vocabulary, "text.badge.plus", "Snippets work mid-sentence",
             "Say a trigger on its own and its text is pasted instantly. Say it inside a sentence and it is filled in there."),
 
@@ -101,6 +107,8 @@ public enum Tips {
             "In Apps, turn on Auto-send for a chat app and Dictate presses Enter after pasting."),
         Tip(.apps, "textformat", "A style for each app",
             "Email lays out a ready-to-send email. Code leaves commands exactly as spoken. Casual drops the full stop on a one-line message."),
+        Tip(.apps, "character.bubble", "A language for each app",
+            "With Arabic added, Settings → Apps can make an app always dictate in Arabic or always in English."),
         Tip(.apps, "safari", "Auto-send on one website",
             "Add a web address and Enter is pressed only while the browser tab is on it."),
 

@@ -120,6 +120,10 @@ struct Job {
     var lastPaste: (pid: pid_t, sent: Bool)? // the newest dictation's paste, while ⌘Z could still take it back
     var typedSincePaste = false // a key was pressed since (set by the event tap)
     var silence: SilenceWatch? // the recording in progress's, for "Stop listening after silence"
+    var learnable: (pid: pid_t, text: String, at: Date)? // the newest dictation's paste, while a fix of one word in it could be offered
+    var correctionCheck: DispatchWorkItem? // the check waiting for typing to pause
+    var offeredWords = Set<String>() // lower-cased words offered to the dictionary this run
+    var lockSpaceDown = false // the Space that locked a held recording hasn't come up yet
 
     /// Opened again (Spotlight, Finder) while running: there is no Dock icon, so show Settings.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -237,6 +241,12 @@ struct Job {
 
     /// The Arabic toggle (Settings and the panel): dictations started by `.dictate` are in Arabic while it is on.
     var arabicToggleOn: Bool { let s = Store.shared.settings; return s.arabicEnabled && s.arabicActive }
+
+    /// Whether a dictation started now is in Arabic: the front app's own language if its rule sets one, else the toggle.
+    var arabicForFrontApp: Bool {
+        let s = Store.shared.settings, id = frontApp?.bundleIdentifier ?? ""
+        return s.arabicEnabled && (s.appRules.first { $0.bundleID == id }?.arabic ?? arabicToggleOn)
+    }
 
     /// Arabic's chosen model is ready.
     var arabicReady: Bool { Store.shared.settings.arabicModel == .cohere ? cohere.isReady : arabicEngine.isReady }
@@ -403,7 +413,7 @@ struct Job {
     @MainActor private func process(_ id: UUID, _ audio: [Float], _ engine: EngineChoice,
                                     _ transcriber: Transcriber, live: LiveWords?) async {
         var used = engine
-        let raw: String
+        var raw: String
         do {
             do {
                 raw = try await transcribeFinal(audio, engine, transcriber, live: live)
@@ -425,6 +435,14 @@ struct Job {
         guard let i = jobIndex(id) else { return } // cancelled
         jobs[i].raw = raw
         guard !raw.isEmpty else { settle(id, nil); say("Didn't catch that"); return }
+        // Ending in "send it": the words aren't pasted, and Enter follows the paste. `jobs[i].raw` stays as heard.
+        if jobs[i].kind == .dictate, Store.shared.settings.sendBySaying, jobs[i].target.pid != getpid(),
+           let rest = SendCommand.strip(raw) {
+            log("send command")
+            jobs[i].target.autoSend = true
+            raw = rest
+            if rest.isEmpty { settle(id, nil); pressEnter(); return } // only the command was said
+        }
         switch jobs[i].kind {
         case .dictate: break
         case .edit(let selected):
@@ -539,7 +557,9 @@ struct Job {
                                       duration: job.duration))
                 guard !job.unattended else { return } // nobody is there, and pasting would pull its app to the front
                 let spacing: Bool = { if case .edit = job.kind { return false }; return true }()
-                if await self.paste(text, into: job.target, spacing: spacing), let notice = job.notice { self.say(notice) }
+                let pasted = await self.paste(text, into: job.target, spacing: spacing)
+                if job.kind != .dictate || job.arabic { self.learnable = nil } // translations and Arabic are never learned from
+                if pasted, let notice = job.notice { self.say(notice) }
             }
         }
     }
@@ -559,7 +579,7 @@ struct Job {
             if isRecording {
                 finishRecording() // one mic: a press while recording stops it
             } else if jobs.isEmpty || Store.shared.settings.tapWhileProcessing == .newRecording {
-                startRecording(arabic: action == .dictateArabic || arabicToggleOn, heldBy: heldBy)
+                startRecording(arabic: action == .dictateArabic || arabicForFrontApp, heldBy: heldBy)
             } else {
                 skipShown()
             }
@@ -578,7 +598,7 @@ struct Job {
             say("Set up AI in Settings first") { [weak self] in self?.openSettings(page: .cleanup) }
             return
         }
-        guard action == .edit else { startRecording(arabic: arabicToggleOn, kind: .translate, heldBy: heldBy); return }
+        guard action == .edit else { startRecording(arabic: arabicForFrontApp, kind: .translate, heldBy: heldBy); return }
         let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
         Task { @MainActor in
             guard let selected = await AXContext.selectedText(pid: pid) else {
@@ -597,7 +617,7 @@ struct Job {
             if let t = heldBy, self.releasedHolds.contains(t) { log("edit: released before recording"); return }
             guard !self.isRecording else { Sounds.beep(); return } // another shortcut started recording meanwhile
             log("edit: \(selected.count) chars selected")
-            self.startRecording(arabic: self.arabicToggleOn, kind: .edit(selected: selected), heldBy: heldBy)
+            self.startRecording(arabic: self.arabicForFrontApp, kind: .edit(selected: selected), heldBy: heldBy)
         }
     }
 

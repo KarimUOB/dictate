@@ -30,6 +30,10 @@ It is a small native Swift app of about 14 MB that lives in the menu bar. It is 
 - **A style per app.** Standard, Casual, Formal, Email or Code. Mail can get a ready-to-send email layout while a terminal gets commands exactly as spoken.
 - **Auto-send.** Presses Enter after pasting, in the apps and on the web addresses the user chooses. Useful for chat apps and AI assistants.
 - **Dictionary and snippets.** Teach it names and jargon, with aliases for what it mishears. Give long texts a short spoken trigger; a snippet can fill in {date}, {time} or {clipboard}.
+- **Send by saying it.** Optional: a dictation that ends with "send it" or "press enter" is pasted without those words and followed by Enter.
+- **Language per app.** With Arabic added, an app can be set to always dictate in Arabic or always in English.
+- **Lock a held dictation.** Press Space while holding the shortcut to keep recording hands-free; press the shortcut again to finish.
+- **Learns from corrections.** Fix one misheard word by hand right after a paste and Dictate offers to add it to the dictionary. It reads the text around the cursor to see the change (never in a password field, nothing stored or sent); it can be switched off.
 - **Edit by voice.** Select text, press a shortcut and say what to change.
 - **Translate.** Speak in one language and paste in another.
 - **History.** The last 100 dictations, to copy, paste again or re-clean. It can be switched off.

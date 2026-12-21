@@ -15,7 +15,7 @@ enum AXContext {
 
     /// The app's name, its selected text and the text around the cursor in its focused element, cut down
     /// by `ContextSanitizer`. nil when there is nothing.
-    static func read(pid: pid_t) async -> ContextSnapshot? { await onQueue { readNow(pid) } }
+    static func read(pid: pid_t, electron: Bool = true) async -> ContextSnapshot? { await onQueue { readNow(pid, electron) } }
 
     /// The focused element's selected text, whole (an edit replaces all of it). nil when nothing is
     /// selected or the field is a password field.
@@ -47,10 +47,10 @@ enum AXContext {
         await withCheckedContinuation { c in queue.async { c.resume(returning: work()) } }
     }
 
-    private static func readNow(_ pid: pid_t) -> ContextSnapshot? {
+    private static func readNow(_ pid: pid_t, _ electron: Bool) -> ContextSnapshot? {
         let name = NSRunningApplication(processIdentifier: pid)?.localizedName ?? ""
         // No focused element, an unknown role or a password field: the app's name only, its text never read.
-        guard let e = focusedElement(pid), let field = kind(e), ContextSanitizer.mayRead(role: field.role, subrole: field.subrole) else {
+        guard let e = focusedElement(pid, electron: electron), let field = kind(e), ContextSanitizer.mayRead(role: field.role, subrole: field.subrole) else {
             return ContextSanitizer.make(appName: name, role: nil, subrole: nil, value: nil, selectedRange: nil, selected: nil)
         }
         return ContextSanitizer.make(appName: name, role: field.role, subrole: field.subrole,

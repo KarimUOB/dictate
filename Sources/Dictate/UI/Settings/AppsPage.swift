@@ -8,7 +8,8 @@ struct AppsPage: View {
 
     var body: some View {
         CardPage {
-            CardSection("Apps", footer: "Auto-send presses Enter after pasting in that app. Style sets how cleanup writes there.") {
+            CardSection("Apps", footer: "Auto-send presses Enter after pasting in that app. Style sets how cleanup writes there."
+                        + (store.settings.arabicEnabled ? " Language makes the app always dictate in English or in Arabic." : "")) {
                 if store.settings.appRules.isEmpty {
                     Text("No apps yet").foregroundStyle(.secondary)
                 } else {
@@ -16,6 +17,7 @@ struct AppsPage: View {
                         Text("App")
                         Spacer()
                         Text("Auto-send").frame(width: 80)
+                        if store.settings.arabicEnabled { Text("Language").frame(width: 100) }
                         Text("Style").frame(width: 120)
                         Color.clear.frame(width: 20)
                     }
@@ -27,6 +29,14 @@ struct AppsPage: View {
                         Spacer()
                         Toggle("Auto-send", isOn: Binding(get: { rule.autoSend }, set: { v in update(rule) { $0.autoSend = v } }))
                             .labelsHidden().frame(width: 80)
+                        if store.settings.arabicEnabled {
+                            Picker("Language", selection: Binding(get: { rule.arabic }, set: { v in update(rule) { $0.arabic = v } })) {
+                                Text("Default").tag(Bool?.none)
+                                Text("English").tag(Bool?.some(false))
+                                Text("Arabic").tag(Bool?.some(true))
+                            }
+                            .labelsHidden().frame(width: 100)
+                        }
                         Picker("Style", selection: Binding(get: { rule.style }, set: { v in update(rule) { $0.style = v } })) {
                             ForEach(Style.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                         }

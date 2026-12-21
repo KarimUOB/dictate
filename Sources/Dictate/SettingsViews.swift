@@ -8,9 +8,15 @@ struct DictionaryView: View {
     @ObservedObject var dict = WordDictionary.shared
     @State private var newTerm = ""
     @State private var newAliases = ""
+    @ObservedObject var store = Store.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
+            CardSection("Learning") {
+                ToggleRow(symbol: "wand.and.stars", title: "Suggest words from my corrections",
+                          detail: "Fix a word right after a dictation is pasted and Dictate offers to add it. It reads the text around your cursor to see the change; nothing is stored or sent.",
+                          isOn: $store.settings.learnCorrections)
+            }
             CardSection("Add a Word") {
                 HStack {
                     TextField("Word or name", text: $newTerm).frame(width: 170)

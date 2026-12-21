@@ -63,12 +63,75 @@ extension App {
         if let t = held.keys.first(where: { $0.keyCode == code }) {
             return type == .keyUp ? release(t, at: now) : true
         }
+        // The Space that locked a recording, still down: its repeats would type spaces into the app.
+        if code == kSpace, lockSpaceDown {
+            if type == .keyUp { lockSpaceDown = false }
+            return true
+        }
         guard type == .keyDown, e.getIntegerValueField(.keyboardEventAutorepeat) == 0 else { return false }
+        // Space while a push-to-talk recording is held: keep recording after the release; the next press finishes it.
+        if code == kSpace, let i = jobs.indices.last, jobs[i].stage == .recording, let t = jobs[i].heldBy, held[t] != nil {
+            jobs[i].heldBy = nil
+            lockSpaceDown = true
+            log("locked")
+            Sounds.play("Tink")
+            return true
+        }
         if code == kSpace, held[.fn] != nil { return press(.fnSpace, binding(.fn), at: now) }
         let t = Trigger.key(code: code, modifiers: Trigger.modifiers(e.flags.rawValue))
         let b = binding(t)
-        if b == nil { typedSincePaste = true } // an ordinary key: Undo last dictation no longer knows what ⌘Z would undo
+        if b == nil { // an ordinary key: Undo last dictation no longer knows what ⌘Z would undo
+            typedSincePaste = true
+            if learnable != nil { scheduleCorrectionCheck() }
+        }
         return press(t, b, at: now)
+    }
+
+    /// Typing in the app just pasted into: once it pauses for 2 s, look for a fixed word to offer.
+    func scheduleCorrectionCheck() {
+        correctionCheck?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.checkCorrection() }
+        correctionCheck = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: w)
+    }
+
+    /// Reads the text around the cursor and, when exactly one word of the last paste was fixed into something
+    /// that looks like a name or jargon and the dictionary lacks, offers to add it. Nothing is
+    /// stored or logged; password fields are never read.
+    func checkCorrection() {
+        let s = Store.shared.settings
+        guard s.learnCorrections, jobs.isEmpty, let l = learnable else { return }
+        guard Date().timeIntervalSince(l.at) < 120 else { learnable = nil; return }
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == l.pid else { return }
+        Task { @MainActor in
+            guard let nearby = await AXContext.read(pid: l.pid, electron: s.useContext)?.nearby,
+                  self.jobs.isEmpty, self.learnable?.at == l.at,
+                  let (heard, fixed, mid) = Corrections.find(pasted: l.text, now: nearby) else { return }
+            let lower = fixed.lowercased()
+            guard fixed.contains(where: \.isLetter), !self.offeredWords.contains(lower),
+                  !WordDictionary.shared.entries.contains(where: { $0.term.lowercased() == lower }) else { return }
+            // Worth a dictionary entry: a word no language the person uses knows (most names, jargon), or one
+            // with a capital in the middle of a sentence ("Claude"). Not "there" fixed to "their".
+            let spell = NSSpellChecker.shared
+            let mine = Locale.preferredLanguages.compactMap { id -> String? in // "en-AE" -> "en_GB"
+                let code = id.replacingOccurrences(of: "-", with: "_"), short = String(code.prefix(2))
+                return spell.availableLanguages.first { $0 == code } ?? spell.availableLanguages.first { $0.hasPrefix(short) }
+            }
+            let unknown = (mine.isEmpty ? ["en"] : mine).allSatisfy {
+                spell.checkSpelling(of: lower, startingAt: 0, language: $0, wrap: false, inSpellDocumentWithTag: 0, wordCount: nil).location != NSNotFound
+            }
+            let name = mid && fixed.first?.isUppercase == true && fixed.count > 2 && !fixed.contains(where: { "'\u{2019}".contains($0) })
+            guard unknown || name else { return }
+            self.learnable = nil
+            self.offeredWords.insert(lower)
+            log("correction offered")
+            self.say("Add “\(fixed)” to your dictionary? · click to add", seconds: 8) { [weak self] in
+                let alias = heard.lowercased() == lower ? [] : [heard]
+                WordDictionary.shared.entries.insert(DictEntry(term: fixed, aliases: alias), at: 0)
+                log("correction added")
+                self?.say("Added “\(fixed)”")
+            }
+        }
     }
 
     func binding(_ t: Trigger) -> ShortcutBinding? { Store.shared.settings.shortcuts.first { $0.trigger == t } }
