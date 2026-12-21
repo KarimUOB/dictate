@@ -108,7 +108,7 @@ struct ShortcutRecorder: View {
                 end(.key(code: code, modifiers: mods))
             } else {
                 fnDown = false // fn was a modifier
-                refuse("Add ⌃, ⌥ or ⌘: alone, this key would stop typing")
+                refuse("A key by itself can't be a shortcut: you couldn't type it any more. Hold ⌃, ⌥ or ⌘ with it.")
             }
         default:
             break // key-ups and mouse-ups during the capture
