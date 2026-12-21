@@ -10,7 +10,7 @@ struct TipsPage: View {
         CardPage {
             CardSection {
                 ToggleRow(symbol: "lightbulb", title: "Show tips around the app",
-                          detail: "Tips under each page and in the panel, and a tip in the pill when a feature would have helped with what you just did.",
+                          detail: "A tip in the menu-bar panel, and a tip in the pill when a feature would have helped with what you just did.",
                           isOn: $store.settings.showTips)
             }
             CardSection("Getting Started") { rows(Tips.about(.basics)) }

@@ -43,7 +43,7 @@ extension App {
         }
         if s.saveHistory, Nudges.isRepeated(text, in: history.items.map(\.text)) {
             options.append((.snippet, "You've dictated this three times. Save it as a snippet and say a short name instead.", "Open",
-                            { [weak self] in self?.openSettings(page: .vocabulary) })) // the page's Dictionary/Snippets pick is its own state
+                            { [weak self] in self?.settingsNav.vocabularySnippets = true; self?.openSettings(page: .vocabulary) }))
         }
         if job.hints.contains(.cleanup) {
             options.append((.cleanup, "AI cleanup takes out the ums and fixes punctuation.", "Set up",

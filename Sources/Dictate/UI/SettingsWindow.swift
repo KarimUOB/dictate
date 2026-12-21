@@ -61,6 +61,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 /// The page the window shows; the menu's "History…" and "Settings…" set it.
 @MainActor final class SettingsNavigation: ObservableObject {
     @Published var page: SettingsPage? = .general
+    @Published var vocabularySnippets = false // set to open Vocabulary on its Snippets tab; the page resets it
 }
 
 /// A model being set up in the background, as Settings shows it.
@@ -100,7 +101,6 @@ enum SetupPhase: Equatable {
 struct SettingsRoot: View {
     let app: App
     @ObservedObject var nav: SettingsNavigation
-    @ObservedObject var store = Store.shared
     @State private var query = ""
     @FocusState private var sidebarFocused: Bool
 
@@ -116,9 +116,6 @@ struct SettingsRoot: View {
                     .padding(.horizontal, 20)
                     .frame(maxWidth: .infinity)
                 detail(page)
-                if store.settings.showTips, let topic = Tip.Topic(rawValue: page.rawValue), !Tips.about(topic).isEmpty {
-                    TipBar(tips: Tips.about(topic)) { nav.page = .tips }.id(page)
-                }
             }
         }
         .frame(minWidth: 720, minHeight: 500)
@@ -207,7 +204,7 @@ struct SettingsRoot: View {
         case .permissions: PermissionsPage(app: app)
         case .transcription: TranscriptionPage(app: app, setup: app.setup)
         case .cleanup: CleanupPage(app: app)
-        case .vocabulary: VocabularyPage()
+        case .vocabulary: VocabularyPage(nav: nav)
         case .apps: AppsPage()
         case .history: HistoryPage(app: app, history: app.history)
         case .tips: TipsPage(nav: nav)
@@ -264,39 +261,6 @@ struct PanelMaterial: NSViewRepresentable {
     }
 
     func updateNSView(_ v: NSVisualEffectView, context: Context) {}
-}
-
-/// One tip under a page, with a button for the next and one for all of them.
-struct TipBar: View {
-    let tips: [Tip]
-    let allTips: () -> Void
-    @State private var index = Int.random(in: 0..<1000)
-
-    var body: some View {
-        let tip = tips[index % tips.count]
-        Card(padding: 10) {
-            HStack(spacing: 10) {
-                Image(systemName: "lightbulb.fill").foregroundStyle(.yellow).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(tip.title).font(.callout.weight(.semibold))
-                    Text(tip.text).font(.callout).foregroundStyle(.secondary)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Tip: \(tip.title). \(tip.text)")
-                Spacer()
-                if tips.count > 1 {
-                    Button("Next tip", systemImage: "chevron.right") { index += 1 }
-                        .labelStyle(.iconOnly).buttonStyle(.borderless).help("Next tip")
-                }
-                Button("All tips", action: allTips).buttonStyle(.link).font(.callout)
-            }
-        }
-        .frame(maxWidth: 640, alignment: .leading)
-        .padding(.horizontal, 20)
-        .padding(.bottom, 14)
-        .frame(maxWidth: .infinity)
-    }
 }
 
 // MARK: Shared bits for the pages

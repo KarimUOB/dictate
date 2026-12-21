@@ -139,6 +139,7 @@ import Testing
         s.stopAfterSilenceMinutes = 10
         s.showTips = false
         s.sendBySaying = true
+        s.scratchBySaying = true
         s.learnCorrections = false
         s.nudgesShown = ["lock": [Date(timeIntervalSince1970: 1_000_000_000)]]
         s.onboardingDone = true

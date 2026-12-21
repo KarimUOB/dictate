@@ -19,7 +19,7 @@ Most dictation apps are cloud services with a monthly fee, and many run a whole 
 - **Dictate anywhere.** Tap the shortcut to start and again to finish, or hold it while you speak. The text is pasted where your cursor is. Esc cancels. Holding the shortcut and it's turning into a long one? Press Space to lock the recording on, then press the shortcut to finish.
 - **Styles per app.** Standard, Casual, Formal, Email or Code. Set one per app in Settings → Apps: Mail can get a ready-to-send email layout while your terminal gets commands left exactly as spoken. On a new install, Mail and Outlook start on Email, and Slack and Teams on Formal. With Arabic added, an app can also be set to always dictate in Arabic or always in English.
 - **Dictionary and snippets.** Teach it names and terms it gets wrong, and give long texts a short spoken trigger. A snippet can fill in `{date}`, `{time}` or `{clipboard}`. Fix a misheard name by hand right after a paste and Dictate offers to add it to the dictionary.
-- **Send by saying it.** Optional: end a dictation with "send it" or "press enter" and Dictate presses Enter after pasting.
+- **Send by saying it.** Optional: end a dictation with "send it" or "press enter" and Dictate presses Enter after pasting. Start one with "scratch that" or "delete previous" and it replaces the dictation before it (when ⌘Z could still take that one back). Both commands work in English and Arabic, and each is off until you turn it on in General.
 - **Edit and translate by voice.** Select text and say what to change, or dictate in one language and paste in another (both need AI cleanup set up).
 - **History.** Your last 100 dictations, to copy, paste again or re-clean. Double-click the menu-bar icon to copy the latest one. You can turn history off.
 - **Works offline.** Speech is always on your Mac. With no internet, cleanup is skipped and what you said is pasted straight away.
@@ -134,7 +134,7 @@ The Parakeet models are by NVIDIA and Cohere Transcribe is by Cohere, converted 
 
 ## Tips
 
-**Settings → Tips** lists the things that are easy to miss (double-click the menu-bar icon to copy your latest dictation, click the pill to skip cleanup, say "no wait" to correct yourself) and the fixes for common problems. One tip shows under each Settings page and in the menu-bar panel; the switch at the top of the Tips page turns them off. The same switch covers nudges: now and then, right after you do something a feature would have done better (pressing Enter after every dictation, a long recording, the same text a third time), a tip appears in the pill, at most two per feature and one every 15 minutes.
+**Settings → Tips** lists the things that are easy to miss (double-click the menu-bar icon to copy your latest dictation, click the pill to skip cleanup, say "no wait" to correct yourself) and the fixes for common problems. One tip shows in the menu-bar panel; the switch at the top of the Tips page turns them off. The same switch covers nudges: now and then, right after you do something a feature would have done better (pressing Enter after every dictation, a long recording, the same text a third time), a tip appears in the pill, at most two per feature and one every 15 minutes.
 
 ## Building from source
 

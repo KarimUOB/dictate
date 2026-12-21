@@ -2,6 +2,7 @@ import SwiftUI
 
 /// The dictionary or the snippets, picked at the top; both edit in place and save as they change.
 struct VocabularyPage: View {
+    @ObservedObject var nav: SettingsNavigation
     @State private var snippets = false
 
     var body: some View {
@@ -19,5 +20,13 @@ struct VocabularyPage: View {
             }
             if snippets { SnippetsView() } else { DictionaryView() }
         }
+        .onAppear(perform: openAsAsked)
+        .onChange(of: nav.vocabularySnippets) { openAsAsked() } // the page was already showing
+    }
+
+    private func openAsAsked() {
+        guard nav.vocabularySnippets else { return }
+        snippets = true
+        nav.vocabularySnippets = false
     }
 }

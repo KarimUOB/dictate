@@ -66,6 +66,8 @@ public enum Tips {
             "Turn on Mute audio while recording so the microphone doesn't pick it up."),
         Tip(.general, "paperplane.circle", "Say it to send it",
             "Turn on Say \"send it\" to send in General, then end a dictation with \"send it\" after a pause and Dictate presses Enter."),
+        Tip(.general, "arrow.uturn.backward.circle", "Scratch that",
+            "Turn on Say \"scratch that\" in General, then start a dictation with \"scratch that\" and it replaces the one before."),
         Tip(.general, "doc.on.clipboard", "Never lose a dictation",
             "Turn on Keep each dictation on the clipboard, and ⌘V pastes it if it missed the text box."),
 

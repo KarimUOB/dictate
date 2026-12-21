@@ -30,6 +30,18 @@ import Testing
         #expect(find(pasted, now) == nil)
     }
 
+    @Test func aFixThatChangesTheNumberOfWords() {
+        let a = Corrections.find(pasted: "I use Whisperflow every day", now: "I use Wispr Flow every day")
+        #expect(a?.heard == "Whisperflow" && a?.fixed == "Wispr Flow" && a?.similar == true)
+        let b = Corrections.find(pasted: "We run cooper netties in production", now: "We run Kubernetes in production")
+        #expect(b?.heard == "cooper netties" && b?.fixed == "Kubernetes")
+    }
+
+    @Test func fourChangedWordsAreNotAFix() {
+        #expect(Corrections.find(pasted: "one two alpha beta gamma delta six seven", now: "one two w x y z six seven") == nil)
+        #expect(Corrections.find(pasted: "I use Whisperflow every day", now: "I use Whisperflow every day") == nil)
+    }
+
     @Test func anotherWordIsReportedAsNotSimilar() {
         let fix = Corrections.find(pasted: "My name is Kellyanne today", now: "My name is Karim today")
         #expect(fix?.fixed == "Karim")

@@ -118,8 +118,9 @@ public struct Settings: Codable, Equatable, Sendable {
     public var autoInstallUpdates = false
     public var keepRecordingsForAB = false
     public var saveHistory = true // the last 100 dictations are kept in history.json
-    public var showTips = true // a tip under each Settings page and one in the menu-bar panel
+    public var showTips = true // a tip in the menu-bar panel and in the pill
     public var sendBySaying = false // a dictation ending in "send it" or "press enter" is sent with Enter
+    public var scratchBySaying = false // a dictation starting with "scratch that" replaces the one before it
     public var learnCorrections = true // a word fixed by hand right after a paste is offered to the dictionary
     public var nudgesShown: [String: [Date]] = [:] // per `Nudge` name: when it was shown (see `Nudges`)
     public var onboardingDone = false
@@ -210,6 +211,7 @@ public extension Settings {
         read(.saveHistory, &saveHistory)
         read(.showTips, &showTips)
         read(.sendBySaying, &sendBySaying)
+        read(.scratchBySaying, &scratchBySaying)
         read(.learnCorrections, &learnCorrections)
         read(.nudgesShown, &nudgesShown)
         read(.onboardingDone, &onboardingDone)

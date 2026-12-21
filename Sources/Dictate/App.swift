@@ -64,6 +64,7 @@ struct Job {
     var notice: String? // shown in the pill after its paste (clean-up failed: pasted as spoken)
     var locked = false // a held recording locked on with Space: releasing the shortcut no longer stops it
     var unattended = false // stopped by the silence watch: goes to History only, nobody is there to paste into
+    var replacesLast = false // started with "scratch that": the paste takes the previous dictation back first
     var hints: Set<Nudge> = [] // nudges this dictation qualifies for, shown after its paste (see `nudgeAfterPaste`)
 }
 
@@ -446,6 +447,13 @@ struct Job {
             raw = rest
             if rest.isEmpty { settle(id, nil); pressEnter(); return } // only the command was said
         }
+        // Starting with "scratch that": the dictation before it is taken back, then what follows pastes in its place.
+        if jobs[i].kind == .dictate, Store.shared.settings.scratchBySaying, let rest = SendCommand.stripScratch(raw) {
+            log("scratch command")
+            jobs[i].replacesLast = true
+            raw = rest
+            if rest.isEmpty { settle(id, nil); undoLast(); return } // only the command was said
+        }
         let s = Store.shared.settings
         switch jobs[i].kind {
         case .dictate:
@@ -561,11 +569,21 @@ struct Job {
                 self.history.add(Item(text: text, raw: job.raw ?? text, date: Date(), kind: job.kind.historyKind,
                                       duration: job.duration))
                 guard !job.unattended else { return } // nobody is there, and pasting would pull its app to the front
+                var notice = job.notice
+                if job.replacesLast {
+                    if let why = self.cannotUndoLast() {
+                        notice = "Couldn't replace the last one: \(why)" // the new text still pastes
+                    } else {
+                        self.pressUndo()
+                        log("scratch: last dictation removed")
+                        try? await Task.sleep(for: .milliseconds(200)) // the app applies the undo before spacing is read and the text lands
+                    }
+                }
                 let spacing: Bool = { if case .edit = job.kind { return false }; return true }()
                 let pasted = await self.paste(text, into: job.target, spacing: spacing)
                 if job.kind != .dictate || job.arabic { self.learnable = nil } // translations and Arabic are never learned from
                 if pasted {
-                    if let notice = job.notice { self.say(notice) } else { self.nudgeAfterPaste(job, text: text) }
+                    if let notice { self.say(notice) } else { self.nudgeAfterPaste(job, text: text) }
                 }
             }
         }
@@ -665,17 +683,26 @@ struct Job {
         }
     }
 
-    /// Takes back the newest dictation with ⌘Z, only while that is safe: it was pasted (not typed, not sent
-    /// with Enter), its app is in front and no key was pressed since. Otherwise a beep and the reason.
-    func undoLast() {
-        func refuse(_ why: String) { Sounds.beep(); say(why) }
-        guard let last = lastPaste else { return refuse("Nothing to undo") }
-        guard !last.sent else { return refuse("Already sent: it can't be undone") }
-        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == last.pid else { return refuse("Go back to the app you dictated into") }
-        guard !typedSincePaste else { return refuse("You've typed since: use ⌘Z") }
-        guard let z = KeyLayout.keyCode(for: "z") else { return refuse("Couldn't undo that") } // never a fixed code: ⌘W closes the window
-        Paster.key(z, flags: .maskCommand)
+    /// Why the newest dictation can't be taken back with ⌘Z, or nil when it can: it was pasted (not typed, not
+    /// sent with Enter), its app is in front and no key was pressed since.
+    func cannotUndoLast() -> String? {
+        guard let last = lastPaste else { return "Nothing to undo" }
+        guard !last.sent else { return "Already sent: it can't be undone" }
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == last.pid else { return "Go back to the app you dictated into" }
+        guard !typedSincePaste else { return "You've typed since: use ⌘Z" }
+        guard KeyLayout.keyCode(for: "z") != nil else { return "Couldn't undo that" } // never a fixed code: ⌘W closes the window
+        return nil
+    }
+
+    private func pressUndo() {
+        if let z = KeyLayout.keyCode(for: "z") { Paster.key(z, flags: .maskCommand) }
         lastPaste = nil
+    }
+
+    /// Takes back the newest dictation with ⌘Z when `cannotUndoLast` allows. Otherwise a beep and the reason.
+    func undoLast() {
+        if let why = cannotUndoLast() { Sounds.beep(); say(why); return }
+        pressUndo()
         log("undo last")
     }
 

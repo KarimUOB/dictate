@@ -147,8 +147,11 @@ extension App {
         }
     }
 
-    /// No spell-check language the person uses (the Mac's preferred languages) knows `word`.
+    /// No spell-check language the person uses (the Mac's preferred languages) knows `word`; of a phrase,
+    /// any one of its words.
     static func unknownWord(_ word: String) -> Bool {
+        let parts = word.split(separator: " ")
+        if parts.count > 1 { return parts.contains { unknownWord(String($0)) } }
         let spell = NSSpellChecker.shared
         let mine = Locale.preferredLanguages.compactMap { id -> String? in // "en-AE" -> "en_GB"
             let code = id.replacingOccurrences(of: "-", with: "_"), short = String(code.prefix(2))
