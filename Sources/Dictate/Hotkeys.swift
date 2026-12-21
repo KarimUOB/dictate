@@ -130,7 +130,7 @@ extension App {
             self.learnable = nil
             self.offered[lower, default: 0] += 1
             log("correction offered")
-            Sounds.play("Glass")
+            Sounds.play("Ping", volume: 0.3) // a small ding: the offer is easy to miss, but it is no alarm
             let text = entry == nil ? "Add “\(fixed)” to your dictionary?" : "Write “\(fixed)” when Dictate hears “\(heard)”?"
             self.say(text, seconds: 12, button: "Add") { [weak self] in
                 let words = WordDictionary.shared
