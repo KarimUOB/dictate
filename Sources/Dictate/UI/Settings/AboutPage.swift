@@ -103,11 +103,20 @@ struct AboutPage: View {
         }
     }
 
+    /// A settings file can switch on things that send your words elsewhere or run a script: the person says yes first.
+    private func confirmImport(_ warnings: [String]) -> Bool {
+        let a = NSAlert()
+        a.messageText = "This settings file turns on:"
+        a.informativeText = warnings.map { "• \($0)" }.joined(separator: "\n")
+        a.addButton(withTitle: "Import")
+        a.addButton(withTitle: "Cancel")
+        return a.runModal() == .alertFirstButtonReturn
+    }
+
     private func importSettings() {
         guard let url = chooseFile(types: [.json]) else { return }
         do {
-            try Store.shared.import(from: url)
-            message = ("Imported.", false)
+            message = try Store.shared.import(from: url, confirm: confirmImport) ? ("Imported.", false) : ("Nothing imported.", false)
         } catch {
             message = ("That file isn't a Dictate settings file.", true)
             log("settings import failed: \(errorKind(error))")

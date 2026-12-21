@@ -33,15 +33,17 @@ extension Item {
 @MainActor final class History: ObservableObject {
     private let url = appSupport.appendingPathComponent("history.json")
     @Published private(set) var items: [Item] = []
+    private var memoryOnly = Set<Date>() // added with saving off: never written, even if saving is turned on later this run
     init() {
         if let d = try? Data(contentsOf: url), let i = try? JSONDecoder().decode([Item].self, from: d) { items = i }
     }
     func add(_ i: Item) {
+        if !Store.shared.settings.saveHistory { memoryOnly.insert(i.date) }
         items.insert(i, at: 0)
         if items.count > maxHistory { items.removeLast(items.count - maxHistory) }
         save()
     }
     /// Also empties history.json, whether or not saving is on.
-    func clear() { items = []; try? FileManager.default.removeItem(at: url); save() }
-    private func save() { if Store.shared.settings.saveHistory, let d = try? JSONEncoder().encode(items) { try? d.write(to: url, options: .atomic) } }
+    func clear() { items = []; memoryOnly = []; try? FileManager.default.removeItem(at: url); save() }
+    private func save() { if Store.shared.settings.saveHistory, let d = try? JSONEncoder().encode(items.filter { !memoryOnly.contains($0.date) }) { try? d.write(to: url, options: .atomic) } }
 }

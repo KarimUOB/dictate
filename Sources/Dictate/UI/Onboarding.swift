@@ -433,8 +433,9 @@ struct OnboardingView: View {
         case .codex: return "ChatGPT (Codex), through your own login."
         case .api:
             switch store.settings.apiService {
-            case .ollama: return "Ollama, on this Mac."
-            case .lmstudio: return "LM Studio, on this Mac."
+            case .ollama, .lmstudio:
+                let name = store.settings.apiService == .ollama ? "Ollama" : "LM Studio"
+                return APIConfig(store.settings, key: "").remoteHost.map { "\(name) at \($0): your text is sent to that server." } ?? "\(name), on this Mac."
             case .custom: return "Your own server."
             case let s: return "\(s.label), with your key."
             }
@@ -451,6 +452,9 @@ struct OnboardingView: View {
                         Button(testing ? "Testing…" : "Test") { test(found) }.disabled(testing)
                         Button("Change…") { changing = true }
                         if let testResult { Text(testResult).foregroundStyle(.secondary) }
+                    }
+                    if store.settings.cleanupEnabled {
+                        Note("With clean-up on, the text you have selected and the text around your cursor go with each dictation, so names come out right. Switch: Settings → AI Cleanup → Use app context.")
                     }
                 } else {
                     chooserView
@@ -504,7 +508,7 @@ struct OnboardingView: View {
                     }
                 }
             }
-            Note("Opens Terminal for the official install and sign-in. Needs a paid Claude or ChatGPT plan. This row updates by itself when you're done.")
+            Note("Opens Terminal for the official install and sign-in. Claude needs a paid Claude plan; Codex also runs on ChatGPT's free plan, within its monthly limit. This row updates by itself when you're done.")
         }
     }
 

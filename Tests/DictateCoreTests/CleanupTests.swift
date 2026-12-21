@@ -29,6 +29,17 @@ import Testing
         #expect(CleanupPolicy.quickFormat("iPhone is ready") == "iPhone is ready.")
     }
 
+    @Test func otherStylesAreNeverSkipped() {
+        #expect(CleanupPolicy.shouldSkip("git status"))
+        #expect(!CleanupPolicy.shouldSkip("git status", style: .code))
+        #expect(!CleanupPolicy.shouldSkip("hey there", style: .casual))
+    }
+
+    @Test(arguments: [("Hi Karim,", "Hi Karim,"), ("wait…", "Wait…"), ("Note:", "Note:"), ("thanks 🙏", "Thanks 🙏"), ("one; two;", "One; two;"), ("room 5", "Room 5.")])
+    func quickFormatAddsNoStopAfterPunctuationOrEmoji(raw: String, expected: String) {
+        #expect(CleanupPolicy.quickFormat(raw) == expected)
+    }
+
     @Test func quickFormatKeepsEndingPunctuation() {
         #expect(CleanupPolicy.quickFormat("is it done?") == "is it done?")
         #expect(CleanupPolicy.quickFormat("Done!") == "Done!")

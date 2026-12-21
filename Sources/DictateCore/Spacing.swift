@@ -3,7 +3,7 @@
 public enum Spacing {
     private static let endings: Set<Character> = [".", ",", ";", ":", "!", "?", ")", "]", "}", "\u{201D}", "\u{2019}", "%", "\u{2026}",
                                                   "\u{060C}", "\u{061B}", "\u{061F}"]
-    private static let openings: Set<Character> = ["(", "[", "\u{201C}", "\u{2018}", "\"", "'"]
+    private static let openings: Set<Character> = ["(", "[", "\u{201C}", "\u{2018}", "\"", "'", "$", "\u{20AC}", "\u{00A3}", "@", "#"]
 
     /// Whether text pasted right after `before` (the character left of the cursor; nil = none there, or
     /// unknown) should start with a space. A missing space is easier to live with than a wrong one, so
@@ -17,6 +17,8 @@ public enum Spacing {
     private static let keepsCapital: Set<String> = [
         "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
         "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
+        "english", "french", "arabic", "spanish", "german", "italian", "chinese", "japanese", "indian", "american", "british",
+        "emirati", "egyptian", "european", "muslim", "christian", "christmas", "easter", "ramadan", "eid", "god",
     ]
 
     /// Whether a dictation pasted after `before` continues a sentence, so its first word loses its capital.

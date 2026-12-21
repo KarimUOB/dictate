@@ -112,6 +112,7 @@ enum Paster {
               let ref, CFGetTypeID(ref) == AXUIElementGetTypeID() else { return nil }
         let element = ref as! AXUIElement
         AXUIElementSetMessagingTimeout(element, 0.1)
+        guard let kind = AXContext.kind(element), ContextSanitizer.mayRead(role: kind.role, subrole: kind.subrole) else { return nil } // never a password field
         var settable: DarwinBoolean = false
         guard AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &settable) == .success,
               settable.boolValue, let before = snapshot(element) else { return nil }

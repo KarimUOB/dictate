@@ -128,6 +128,8 @@ import Testing
         #expect(AnswerText.clean(" <transcript>x</transcript> ") == "x")
         #expect(AnswerText.clean("<think>x</think>y") == "<think>x</think>y") // only the API path strips thinking
         #expect(AnswerText.clean("<think>x</think>y", stripThinking: true) == "y")
+        #expect(AnswerText.clean("Wrap the reasoning in <think> tags and send it.", stripThinking: true) == "Wrap the reasoning in <think> tags and send it.")
+        #expect(AnswerText.clean("Put it inside <transcript> tags") == "Put it inside <transcript> tags")
         #expect(AnswerText.clean(nil) == nil && AnswerText.clean("  ") == nil)
     }
 
@@ -151,7 +153,7 @@ import Testing
         let claude = body(#"{"stop_reason":"max_tokens","content":[{"type":"text","text":"half an ans"}]}"#)
         #expect(cfg(.anthropic).answer(status: 200, body: claude) == .failure(.truncated))
         #expect(AnswerText.clean("<think>still thinking when it stopp", stripThinking: true) == nil) // never pasted as the answer
-        #expect(AnswerText.clean("<think>a</think>Hello <think>b", stripThinking: true) == "Hello")
+        #expect(AnswerText.clean("<think>a</think>Hello <think>b", stripThinking: true) == "Hello <think>b") // only a block at the start
     }
 
     @Test func serviceTable() {

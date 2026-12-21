@@ -36,7 +36,7 @@ import Foundation
         }
         // A v1 user whose settings.json was deleted or unreadable gets the defaults without the setup window.
         let start = SettingsStart.decide(
-            v1Ran: (ProcessInfo.processInfo.environment["DICTATE_HOME"] == nil && UserDefaults.standard.bool(forKey: Self.v1Flag)) || hadFile // a test folder starts clean
+            v1Ran: (dictateHome == nil && UserDefaults.standard.bool(forKey: Self.v1Flag)) || hadFile // a test folder starts clean
                 || fm.fileExists(atPath: appSupport.appendingPathComponent("settings.json.bad").path),
             historyExists: fm.fileExists(atPath: appSupport.appendingPathComponent("history.json").path))
         settings = .starting(start, installed: { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil })
@@ -51,9 +51,14 @@ import Foundation
     func export(to dest: URL) throws { try write(to: dest) }
 
     /// Replaces the current settings (and saves them). Throws if the file is not a settings file
-    /// (`Settings.fromFile`): any other JSON would otherwise reset everything to the defaults.
-    func `import`(from src: URL) throws {
-        settings = try DictateCore.Settings.fromFile(Data(contentsOf: src))
+    /// (`Settings.fromFile`): any other JSON would otherwise reset everything to the defaults. `confirm` gets what
+    /// the file switches on that matters (`importWarnings`) and returns false to stop. Returns whether it applied.
+    func `import`(from src: URL, confirm: ([String]) -> Bool) throws -> Bool {
+        let imported = try DictateCore.Settings.fromFile(Data(contentsOf: src))
+        let warnings = imported.importWarnings(current: settings)
+        guard warnings.isEmpty || confirm(warnings) else { return false }
+        settings = imported
+        return true
     }
 
     private func save() {

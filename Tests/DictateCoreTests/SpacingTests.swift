@@ -11,6 +11,11 @@ import Testing
         (Character("d"), "(see", true),
         (Character("e"), "\u{201C}Hi", true),
         (Character("\u{060C}"), "\u{0645}\u{0631}\u{062D}\u{0628}\u{0627}", true),
+        (Character("s"), "$50 a month.", true),
+        (Character("s"), "\u{20AC}50", true),
+        (Character("s"), "\u{00A3}50", true),
+        (Character("e"), "@karim", true),
+        (Character("e"), "#42", true),
         (Character(" "), "Another", false),
         (Character("\n"), "Another", false),
         (Character("("), "see", false),
@@ -33,6 +38,12 @@ import Testing
 
     private func lowers(_ before: Character?, _ text: String, name: Bool = false) -> Bool {
         Spacing.lowercasesFirst(after: before, text: text, isName: { _ in name })
+    }
+
+    @Test(arguments: ["English", "French", "Arabic", "Spanish", "German", "Italian", "Chinese", "Japanese", "Indian", "American", "British",
+                      "Emirati", "Egyptian", "European", "Muslim", "Christian", "Christmas", "Easter", "Ramadan", "Eid", "God"])
+    func languagesNationalitiesAndHolidaysKeepTheirCapital(word: String) {
+        #expect(!lowers("e", word + " is"))
     }
 
     @Test func continuingASentenceLowersTheFirstWord() {

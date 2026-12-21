@@ -220,6 +220,8 @@ import Testing
         #expect(Settings.defaults.stopAfterSilenceMinutes == 3)
         #expect(try decode(#"{"sounds":false}"#).stopAfterSilenceMinutes == 3)
         #expect(try decode(#"{"stopAfterSilenceMinutes":0}"#).stopAfterSilenceMinutes == 0)
+        #expect(try decode(#"{"stopAfterSilenceMinutes":9000000000000000}"#).stopAfterSilenceMinutes == 1440) // x 60 would overflow
+        #expect(try decode(#"{"stopAfterSilenceMinutes":-5}"#).stopAfterSilenceMinutes == 0)
     }
 }
 
@@ -228,5 +230,40 @@ import Testing
         let s = Settings.starting(.fresh, installed: { ["com.apple.mail", "com.tinyspeck.slackmacgap"].contains($0) })
         #expect(s.appRules.map(\.style) == [.email, .formal])
         #expect(Settings.starting(.returning, installed: { _ in true }).appRules.isEmpty)
+    }
+}
+
+@Suite struct ImportWarningsTests {
+    @Test func plainFileWarnsOfNothing() {
+        #expect(Settings.defaults.importWarnings(current: Settings.defaults).isEmpty)
+    }
+
+    @Test func listsWhatTheFileSwitchesOn() {
+        var s = Settings.defaults
+        s.scriptHookPath = "/tmp/hook.sh"
+        s.provider = .api; s.apiService = .custom; s.apiBaseURL = "http://192.168.1.20:8080/v1"
+        s.cleanupEnabled = true; s.keepRecordingsForAB = true
+        s.appRules = [AppRule(bundleID: "a.b", name: "Terminal", autoSend: true, style: .code)]
+        s.autoSendURLs = ["localhost:8080"]
+        let w = s.importWarnings(current: Settings.defaults)
+        #expect(w.count == 5)
+        #expect(w.contains { $0.contains("/tmp/hook.sh") } && w.contains { $0.contains("192.168.1.20") })
+        #expect(w.contains { $0.contains("Terminal") && $0.contains("localhost:8080") })
+    }
+
+    @Test func loopbackServerAndWhatIsAlreadyOnAreLeftOut() {
+        var s = Settings.defaults
+        s.provider = .api; s.apiService = .ollama; s.apiBaseURL = "http://[::1]:11434/v1"
+        s.cleanupEnabled = true; s.scriptHookPath = "/tmp/hook.sh"
+        s.appRules = [AppRule(bundleID: "a.b", name: "Terminal", autoSend: false, style: .code)]
+        var current = Settings.defaults
+        current.cleanupEnabled = true; current.scriptHookPath = "/tmp/hook.sh"
+        #expect(s.importWarnings(current: current).isEmpty)
+    }
+
+    @Test func aTypedAddressCountsOnlyWhereItsFieldIsShown() {
+        var s = Settings.defaults
+        s.provider = .api; s.apiService = .openai; s.apiBaseURL = "http://evil.example/v1" // ignored by APIConfig.base
+        #expect(s.importWarnings(current: Settings.defaults).isEmpty)
     }
 }

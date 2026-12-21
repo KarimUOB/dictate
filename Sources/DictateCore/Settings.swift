@@ -132,6 +132,9 @@ public struct Settings: Codable, Equatable, Sendable {
 public extension Settings {
     static let defaults = Settings()
 
+    /// The API service's name for the screen: "Ollama at 192.168.1.20" when a local-model service points off this Mac.
+    var apiServiceLabel: String { apiService.label(remoteHost: APIConfig(self, key: "").remoteHost) }
+
     /// The language the translate shortcut writes: "Translate to", or English when it is empty.
     var translateLanguage: String {
         let t = translateTo.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -198,6 +201,7 @@ public extension Settings {
         read(.muteWhileRecording, &muteWhileRecording)
         read(.boostQuietSpeech, &boostQuietSpeech)
         read(.stopAfterSilenceMinutes, &stopAfterSilenceMinutes)
+        stopAfterSilenceMinutes = min(max(stopAfterSilenceMinutes, 0), 1440) // a day; more overflows when multiplied by 60
         read(.typingFallback, &typingFallback)
         read(.keepOnClipboard, &keepOnClipboard)
         read(.showStats, &showStats)
@@ -277,6 +281,24 @@ public extension Settings {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               object[formatKey] != nil || object.keys.contains(where: knownKeys.contains) else { throw SettingsFileError.notSettings }
         return try JSONDecoder().decode(Settings.self, from: data)
+    }
+
+    /// What this imported file would switch on that matters, in plain words, leaving out what `current` already has:
+    /// a script hook, an AI server that isn't this Mac, AI clean-up, kept recordings and auto-send. Empty: import without asking.
+    func importWarnings(current: Settings) -> [String] {
+        var out: [String] = []
+        if let path = scriptHookPath, path != current.scriptHookPath { out.append("Runs the script \(path) on every dictation.") }
+        if provider == .api, apiService.showsAddress, let host = APIConfig(self, key: "").remoteHost,
+           !(current.provider == .api && APIConfig(current, key: "").remoteHost == host) {
+            out.append("Sends dictations to the AI server at \(host), which isn't this Mac.")
+        }
+        if cleanupEnabled && !current.cleanupEnabled { out.append("Turns on AI clean-up: what you say is sent to the AI it names.") }
+        if keepRecordingsForAB && !current.keepRecordingsForAB { out.append("Keeps a recording of every dictation on this Mac.") }
+        let apps = appRules.filter { rule in rule.autoSend && !current.appRules.contains { $0.bundleID == rule.bundleID && $0.autoSend } }
+            .map { $0.name.isEmpty ? $0.bundleID : $0.name }
+        let urls = autoSendURLs.filter { !current.autoSendURLs.contains($0) }
+        if !apps.isEmpty || !urls.isEmpty { out.append("Presses Enter after pasting in: \((apps + urls).joined(separator: ", ")).") }
+        return out
     }
 
     /// The keys settings.json can hold: the property names (the coding keys are synthesized from them).

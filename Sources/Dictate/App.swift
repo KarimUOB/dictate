@@ -52,7 +52,8 @@ struct Job {
     var target: Target
     var kind = Kind.dictate
     var stage = Stage.recording
-    var raw: String? // the transcript, once there is one
+    var raw: String? // the transcript as heard, once there is one (History keeps this)
+    var spoken: String? // `raw` without a spoken "send it" / "scratch that": what pastes when cleanup is skipped
     var skipCleanup = false
     var arabic: Bool // decided at recording start
     var context: ContextSnapshot? // read off the main thread from recording start; nil until it lands
@@ -128,6 +129,7 @@ struct Job {
     var correctionCheck: DispatchWorkItem? // the check waiting for typing to pause
     var offered: [String: Int] = [:] // how often each word (lower-cased) was offered to the dictionary this run
     var lockSpaceDown = false // the Space that locked a held recording hasn't come up yet
+    var lockPress: Trigger? // the press that was down when a recording was locked, until it is released
 
     /// Opened again (Spotlight, Finder) while running: there is no Dock icon, so show Settings.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -358,7 +360,7 @@ struct Job {
         case .cleaning:
             if case .edit = jobs[i].kind { return } // nothing raw to paste over the selection: Esc cancels an edit
             let id = jobs[i].id, task = jobs[i].task
-            if let raw = jobs[i].raw { settle(id, expanded(raw), raw: true) }
+            if let raw = jobs[i].spoken ?? jobs[i].raw { settle(id, expanded(raw), raw: true) }
             cleaners.values.forEach { $0.cancel(jobID: id) }
             APIRunner.cancel(jobID: id)
             task?.cancel() // stops a translation's CLI
@@ -373,8 +375,7 @@ struct Job {
         silence = nil
         jobs[i].unattended = true
         log("stopped after \(minutes) min of silence")
-        finishRecording()
-        say("Stopped listening after \(minutes) minute\(minutes == 1 ? "" : "s") of silence · what you said is in History", seconds: 8)
+        finishRecording() // its message comes with its History entry (see `settle`): the pill shows the job until then
     }
 
     func finishRecording() {
@@ -445,15 +446,16 @@ struct Job {
             log("send command")
             jobs[i].target.autoSend = true
             raw = rest
-            if rest.isEmpty { settle(id, nil); pressEnter(); return } // only the command was said
         }
         // Starting with "scratch that": the dictation before it is taken back, then what follows pastes in its place.
         if jobs[i].kind == .dictate, Store.shared.settings.scratchBySaying, let rest = SendCommand.stripScratch(raw) {
             log("scratch command")
             jobs[i].replacesLast = true
             raw = rest
-            if rest.isEmpty { settle(id, nil); undoLast(); return } // only the command was said
         }
+        jobs[i].spoken = raw
+        // Only a command was said: it acts in its place in spoken order, once the dictations before it have pasted.
+        if raw.isEmpty { settle(id, ""); return }
         let s = Store.shared.settings
         switch jobs[i].kind {
         case .dictate:
@@ -488,7 +490,7 @@ struct Job {
             settle(id, expanded(raw)); return
         }
         if s.skipCleanupOffline && !online { log("offline, cleanup skipped"); settle(id, expanded(raw)); return }
-        if s.skipShortDictations && CleanupPolicy.shouldSkip(raw) {
+        if s.skipShortDictations && CleanupPolicy.shouldSkip(raw, style: jobs[i].target.style) {
             settle(id, expanded(CleanupPolicy.quickFormat(raw))); return
         }
         jobs[i].stage = .cleaning
@@ -559,16 +561,37 @@ struct Job {
             guard let job = waiting.removeValue(forKey: id) else { continue }
             // The script hook starts now, alongside earlier pastes; the pastes stay in spoken order.
             let hooked = Task { () async -> String in
-                guard !hook.isEmpty else { return text }
+                guard !hook.isEmpty, !text.isEmpty else { return text }
                 return await ScriptHook.run(hook, text)
             }
             let previous = pasting
             pasting = Task { @MainActor in
                 let text = await hooked.value
                 await previous?.value
+                if text.isEmpty { // only "send it" and/or "scratch that" was said: nothing to add, paste or nudge about
+                    guard !job.unattended else { return }
+                    if job.replacesLast {
+                        if let why = self.cannotUndoLast() { Sounds.beep(); self.say(why) } else {
+                            self.pressUndo()
+                            log("scratch: last dictation removed")
+                            try? await Task.sleep(for: .milliseconds(200)) // the app applies the undo before Return
+                        }
+                    }
+                    if self.pressEnterAfterPaste(job.target) { // only into the app that was dictated into
+                        log("press enter")
+                        Paster.key(36) // Return
+                        self.lastPaste?.sent = true // ⌘Z can't take back what was sent
+                        self.learnable = nil
+                    }
+                    return
+                }
                 self.history.add(Item(text: text, raw: job.raw ?? text, date: Date(), kind: job.kind.historyKind,
                                       duration: job.duration))
-                guard !job.unattended else { return } // nobody is there, and pasting would pull its app to the front
+                guard !job.unattended else { // nobody is there, and pasting would pull its app to the front
+                    let minutes = Store.shared.settings.stopAfterSilenceMinutes
+                    self.say("Stopped listening after \(minutes) minute\(minutes == 1 ? "" : "s") of silence · what you said is in History", seconds: 8)
+                    return
+                }
                 var notice = job.notice
                 if job.replacesLast {
                     if let why = self.cannotUndoLast() {
@@ -679,6 +702,8 @@ struct Job {
                 guard NSWorkspace.shared.frontmostApplication?.processIdentifier != getpid() else { return }
                 log("press enter")
                 Paster.key(36) // Return
+                self.lastPaste?.sent = true // so Undo last refuses ("Already sent") instead of firing ⌘Z into the app
+                self.learnable = nil
             }
         }
     }

@@ -7,6 +7,7 @@
 <meta name="description" content="Press a key, speak, and your words are typed into any Mac app. Speech is turned into text on your Mac and never uploaded. Free and open source, no account, no subscription.">
 <link rel="canonical" href="https://dictate.karimarafa.dev/">
 <link rel="icon" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="alternate" type="text/markdown" href="llms.txt" title="Dictate, for AI assistants">
 <link rel="preload" href="fonts/YoungSerif.woff2" as="font" type="font/woff2" crossorigin>
 <meta property="og:title" content="Dictate: free dictation for the Mac">
@@ -15,6 +16,7 @@
 <meta property="og:url" content="https://dictate.karimarafa.dev/">
 <meta name="twitter:card" content="summary">
 <meta name="color-scheme" content="dark">
+<noscript><style>.tryit, #said { display: none; }</style></noscript>
 <style>
   @font-face { font-family: "Young Serif"; src: url(fonts/YoungSerif.woff2) format("woff2"); font-display: swap; }
   :root {
@@ -62,6 +64,7 @@
   br.phone { display: none; }
   .hero .button { margin-top: 2rem; }
   .hero .needs { margin-top: 1rem; font-size: 0.8rem; }
+  .hero .needs + .needs { margin-top: 0.2rem; }
 
   /* The scene: a Mac desktop you can poke. The wallpaper is the app's three bars, enormous and out of focus. */
   .scene { position: relative; height: 36rem; margin: 4rem 0 5rem; font-family: var(--ui); }
@@ -82,7 +85,8 @@
 
   .menubar { position: absolute; top: 0.8rem; right: 0.9rem; display: flex; align-items: center; gap: 0.85rem; height: 2rem; padding: 0 0.85rem 0 0.4rem; border-radius: 999px; background: rgba(20,14,24,0.5); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.1); color: #fff; font-size: 0.8rem; font-weight: 500; }
   .menubar svg { display: block; fill: currentColor; }
-  .tray { display: grid; place-items: center; width: 2rem; height: 1.5rem; padding: 0; border: 0; border-radius: 0.4rem; background: rgba(255,255,255,0.22); color: inherit; cursor: pointer; }
+  .tray { position: relative; display: grid; place-items: center; width: 2rem; height: 1.5rem; padding: 0; border: 0; border-radius: 0.4rem; background: rgba(255,255,255,0.22); color: inherit; cursor: pointer; }
+  .tray::after { content: ""; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); } /* a finger-sized target, same look */
   .tray .tick, .tray.copied .mark { display: none; }
   .tray.copied .tick { display: block; }
 
@@ -144,6 +148,8 @@
   thead th.ours, td.ours { color: var(--bone); }
   thead th.ours { font: 1.25rem/1 var(--serif); }
   .fine { margin-top: 0.9rem; color: var(--ash); font-size: 0.78rem; }
+  .fine code { color: var(--bone); overflow-wrap: anywhere; }
+  summary { cursor: pointer; }
   /* First launch is a real sequence, so it is numbered */
   .split ol { margin: 0.2rem 0 0; padding: 0 0 0 1.6rem; }
   .split li { padding: 0 0 0.9rem 0.5rem; }
@@ -167,11 +173,10 @@
     .menubar { padding-right: 0.4rem; }
     .pill { left: 0.9rem; transform: none; max-width: calc(100% - 7.4rem); } /* stops short of the menu-bar icons */
     .window, .tryit, .panel, .scene .under { position: relative; inset: auto; width: 100%; max-width: 22.5rem; margin: 0 auto; }
-    .panel { order: 1; }
     .act { flex: 1 1 auto; justify-content: center; white-space: nowrap; }
     .scene .under { min-height: 7em; color: rgba(255,255,255,0.72); }
     .split { grid-template-columns: 1fr; gap: 1.5rem; }
-    .field { min-height: 6.5rem; }
+    .field { min-height: 12.5rem; }
     /* The comparison on a phone: each row's name on its own line, the three answers under it */
     table { min-width: 0; font-size: 0.8rem; } /* three columns must fit a 375 pt phone without sliding */
     thead tr, tbody tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 0.8rem; border-bottom: 1px solid var(--line); }
@@ -194,7 +199,7 @@
 <body>
 
 <header class="wrap top">
-  <a class="brand" href="/"><img src="icon.png" alt="" width="64" height="64">Dictate</a>
+  <a class="brand" href="/"><img src="icon-128.png" alt="" width="64" height="64">Dictate</a>
   <nav aria-label="Links">
     <a class="plain" href="https://github.com/KarimUOB/dictate">GitHub</a>
     <a class="button" href="https://github.com/KarimUOB/dictate/releases/latest/download/Dictate.zip">Download</a>
@@ -207,6 +212,7 @@
     <p>Free dictation for the Mac. Press a key, speak, and your words are typed into whatever app you&rsquo;re in.</p>
     <a class="button" href="https://github.com/KarimUOB/dictate/releases/latest/download/Dictate.zip">Download for Mac</a>
     <p class="needs">Needs macOS 26 on an Apple Silicon Mac. 14 MB.</p>
+    <p class="needs">macOS will warn you the first time. <a href="#install">Here are the steps.</a></p>
 
     <div class="scene" id="scene" data-state="idle">
       <div class="wall" aria-hidden="true"><div class="beam"></div><div class="beam"></div><div class="beam"></div><div class="beam"></div><div class="beam"></div></div>
@@ -218,7 +224,7 @@
 
       <div class="window" aria-hidden="true">
         <div class="window-bar"><i></i><i></i><i></i><b id="app">Messages</b></div>
-        <div class="field"><span id="typed"></span><span class="caret"></span></div>
+        <div class="field"><span id="typed">Can you send me the report by Thursday?</span><span class="caret"></span></div>
       </div>
 
       <div class="menubar">
@@ -230,18 +236,18 @@
         <span class="clock">Thu 9:41</span>
       </div>
 
-      <div class="panel">
-        <img id="panel" src="panel.png" width="720" height="1052" alt="Dictate's panel, Home tab: the shortcut is fn, the speech model is marked Ready, and there are switches for AI cleanup and muting audio while recording.">
-        <button type="button" data-tab="home" aria-label="Panel: Home"></button>
-        <button type="button" data-tab="history" aria-label="Panel: History"></button>
-        <button type="button" data-tab="vocabulary" aria-label="Panel: Vocabulary"></button>
-      </div>
-
       <div class="tryit">
         <button class="act main" id="play" type="button"><svg width="11" height="12" viewBox="0 0 11 12" aria-hidden="true"><path d="M1.6.3 10.300 5.200a.9.9 0 0 1 0 1.600L1.600 11.700A1 1 0 0 1 0 10.900V1.100A1 1 0 0 1 1.600.3Z"/></svg><span>Play an example</span></button>
       </div>
 
-      <p class="under" id="said" aria-live="polite">Play an example. Then double-click the icon in the menu bar.</p>
+      <p class="under" id="said">Play an example. Then double-click the icon in the menu bar.</p>
+
+      <div class="panel">
+        <img id="panel" src="panel.png" width="720" height="1052" alt="Dictate's panel, Home tab: the shortcut is fn, the speech model is marked Ready, and there are switches for AI cleanup and muting audio while recording.">
+        <button type="button" data-tab="home" aria-pressed="true" aria-label="Panel: Home"></button>
+        <button type="button" data-tab="history" aria-pressed="false" aria-label="Panel: History"></button>
+        <button type="button" data-tab="vocabulary" aria-pressed="false" aria-label="Panel: Vocabulary"></button>
+      </div>
     </div>
   </section>
 
@@ -260,14 +266,14 @@
     </div>
     <div>
       <h2>Simple</h2>
-      <p>One key. Speak, and it&rsquo;s typed where your cursor is.</p>
+      <p>One key. Speak, and it&rsquo;s typed where your cursor is. English, Arabic and 25 European languages.</p>
     </div>
   </section>
 
   <section class="split" id="different">
     <div>
       <h2>You already pay for an AI. Dictate uses that one.</h2>
-      <p>Other dictation apps bill you monthly for their own. Dictate tidies your words with the Claude or ChatGPT plan you have, or a free model on your Mac.</p>
+      <p>Other dictation apps charge for their own AI. Dictate tidies your words with the Claude or ChatGPT login you have, your own API key, or a free model on your Mac. Clean-up is optional and off until you set it up; without it your words are typed as you said them.</p>
     </div>
     <div>
       <div class="scroll">
@@ -276,9 +282,9 @@
             <tr><td></td><th scope="col" class="ours">Dictate</th><th scope="col">Wispr Flow</th><th scope="col">Superwhisper</th></tr>
           </thead>
           <tbody>
-            <tr><th scope="row">Price</th><td class="ours">Free</td><td>$15 a month</td><td>$8.49 a month</td></tr>
-            <tr><th scope="row">Your voice</th><td class="ours">Stays on your Mac</td><td>Goes to its servers</td><td>Stays on your Mac</td></tr>
-            <tr><th scope="row">The AI that tidies</th><td class="ours">Yours</td><td>Theirs</td><td>Theirs, with Pro</td></tr>
+            <tr><th scope="row">Price</th><td class="ours">Free</td><td>Free tier; Pro $15 a month</td><td>Free tier; Pro $8.49 a month</td></tr>
+            <tr><th scope="row">Your voice</th><td class="ours">Stays on your Mac</td><td>Goes to its servers</td><td>Your Mac, or cloud with Pro</td></tr>
+            <tr><th scope="row">The AI that tidies</th><td class="ours">Yours</td><td>Theirs</td><td>Theirs or your own key, with Pro</td></tr>
             <tr><th scope="row">The code</th><td class="ours">Open</td><td>Closed</td><td>Closed</td></tr>
           </tbody>
         </table>
@@ -294,7 +300,8 @@
     </div>
     <ol>
       <li><a href="https://github.com/KarimUOB/dictate/releases/latest/download/Dictate.zip">Download Dictate</a>, drag it into Applications and open it. macOS says it can&rsquo;t check the app: click Done.</li>
-      <li>In System Settings, open Privacy &amp; Security and click Open Anyway. Only this once.</li>
+      <li>In System Settings, open Privacy &amp; Security, scroll to the bottom and click Open Anyway. macOS asks for your password or Touch ID. Only this once.
+        <details class="fine"><summary>No Open Anyway button?</summary>Remove the download flag in Terminal, then open Dictate again: <code>xattr -dr com.apple.quarantine /Applications/Dictate.app</code></details></li>
       <li>Follow the checklist: the microphone, two permissions and your language. The speech model is a one-time download, about 450 MB for English.</li>
     </ol>
   </section>
@@ -357,22 +364,22 @@
     heard.textContent = t.said;
     if (t.clean) { scene.dataset.state = "cleaning"; heard.textContent = "Cleaning up"; await wait(still ? 0 : 950); }
     typed.textContent = t.typed; // a paste: all at once
-    said.textContent = "You said: \u201c" + t.said + "\u201d. " + t.note;
+    said.textContent = "You said: \u201c" + t.said + "\u201d. Typed: \u201c" + t.typed + "\u201d. " + t.note;
     rest();
   }
 
   play.addEventListener("click", () => {
+    said.setAttribute("aria-live", "polite"); // announce only once someone has pressed Play
     if (scene.dataset.state === "listening") skip = true; // a second press finishes, as in the app
     else if (scene.dataset.state !== "cleaning") example();
   });
   said.textContent = "Play an example. Then " + (touch ? "tap the icon in the menu bar twice." : "double-click the icon in the menu bar.");
 
-  // A phone can't install a Mac app: its button sends the page on (AirDrop, Messages) instead of downloading.
-  if (navigator.share && touch) {
-    const get = document.querySelector(".hero .button");
-    get.textContent = "Send this page to my Mac";
-    get.addEventListener("click", e => { e.preventDefault(); navigator.share({ title: "Dictate", url: location.href }).catch(() => {}); });
-  }
+  // A phone can't install a Mac app: its download links send the page on (AirDrop, Messages) instead.
+  if (navigator.share && touch) document.querySelectorAll('a[href$="Dictate.zip"]').forEach(a => {
+    a.textContent = a.closest("header") ? "Send to my Mac" : a.classList.contains("button") ? "Send this page to my Mac" : "Send this page to your Mac";
+    a.addEventListener("click", e => { e.preventDefault(); navigator.share({ title: "Dictate", url: location.href }).catch(() => {}); });
+  });
 
   // The menu-bar icon: in the app a double-click copies your latest dictation. Here it copies the download link.
   const tray = $("tray"), link = "https://github.com/KarimUOB/dictate/releases/latest/download/Dictate.zip";
@@ -380,7 +387,7 @@
   tray.title = pokeMe;
   tray.addEventListener("click", e => {
     clearTimeout(nudge);
-    const second = e.detail > 1 || e.timeStamp - tapped < 450; // a phone's taps don't count themselves
+    const second = e.detail !== 1 || e.timeStamp - tapped < 450; // a phone's taps don't count themselves
     tapped = second ? 0 : e.timeStamp;
     if (!second) { nudge = setTimeout(() => note(pokeMe, 1600), 450); return; }
     (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(() => {
@@ -397,9 +404,11 @@
     history: ["panel-history.png", 788, "History tab: the latest dictations with the time of each, and a menu on every row."],
     vocabulary: ["panel-vocabulary.png", 734, "Vocabulary tab: a box to add a word or name, and what Dictate keeps mishearing it as."],
   };
-  document.querySelectorAll(".panel button").forEach(b => b.addEventListener("click", () => {
+  const tabs = document.querySelectorAll(".panel button");
+  tabs.forEach(b => b.addEventListener("click", () => {
     const [src, height, alt] = shots[b.dataset.tab];
     panel.src = src; panel.height = height; panel.alt = "Dictate’s panel, " + alt;
+    tabs.forEach(t => t.setAttribute("aria-pressed", t === b));
   }));
   addEventListener("load", () => {
     Object.values(shots).forEach(([src]) => { new Image().src = src; });

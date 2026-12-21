@@ -43,7 +43,8 @@ Text is sent only in these cases:
 - **An AI action you run**, whether cleanup is on or off:
   - **Edit selection**: the selected text and your spoken instruction;
   - **Translate**: your transcript;
-  - **History → Re-clean**: that dictation's transcript, with your dictionary words and snippet names.
+  - **History → Re-clean**: that dictation's transcript, with your dictionary words and snippet names;
+  - **The Test button** (Settings → AI Cleanup, and in setup) and **the key check in setup**: a sample sentence, with your dictionary words and snippet names, exactly like a real clean-up.
 
 With cleanup off, no text leaves your Mac unless you run one of those actions.
 
@@ -55,8 +56,9 @@ With cleanup off, no text leaves your Mac unless you run one of those actions.
 Everything else stays on your Mac:
 
 - **Audio** is transcribed on this Mac and then discarded. It's only kept if you turn on Settings → Transcription → Keep recordings for testing.
-- **History** (your last 100 dictations), settings, dictionary and snippets are plain files in `~/Library/Application Support/Dictate/`. Settings → History has a switch to stop saving dictations, and Settings → About → **Delete all Dictate data** removes everything, saved API keys included.
+- **History** (your last 100 dictations, and the result of each Edit selection), settings, dictionary and snippets are plain files in `~/Library/Application Support/Dictate/`. Settings → History has a switch to stop saving dictations, and Settings → About → **Delete all Dictate data** removes everything, saved API keys included.
 - **Spacing and capitals:** to know whether a dictation needs a space in front of it, or continues a sentence and should start in lower case, Dictate reads the few characters before your cursor, never in a password field. It isn't stored or sent.
+- **The typing fallback** (on by default): after a paste, Dictate compares the focused field's text before and after on this Mac, to see whether the app took the paste and type it instead if not. It never does this in a password field, and nothing is stored or sent.
 - **Learning from your corrections:** after a paste, once you pause typing in that app (within two minutes), Dictate reads the text around your cursor to see whether you fixed a word, so it can offer to add it to the dictionary. It never reads a password field, isn't stored or sent, and can be switched off in Settings → Vocabulary.
 - **`{clipboard}` in a snippet** is filled in on your Mac after AI cleanup, so the clipboard is never sent to the AI.
 - **The log** (`dictate.log` in the same folder) records timings, lengths and error codes, never what you said.
@@ -84,7 +86,7 @@ Dictate opens a short checklist. Each row ticks itself when it's done.
 | Permission | Why |
 |---|---|
 | **Microphone** | To hear you while the dictation key is active. |
-| **Accessibility** | To paste into the app you're using, press Enter where you asked it to, and (if you turn it on) read the selected text for cleanup. |
+| **Accessibility** | To paste into the app you're using, press Enter where you asked it to, and, with AI cleanup on, read the selected text and the text around your cursor for cleanup (app context is on by default once cleanup is on; switch it off in Settings → AI Cleanup → Use app context). |
 | **Input Monitoring** | To notice the dictation shortcut, including the fn key and mouse buttons. |
 | **Automation** (only if you add web addresses to auto-send) | To read the current browser tab's address. macOS asks the first time. |
 

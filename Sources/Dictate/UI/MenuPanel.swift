@@ -369,7 +369,7 @@ private struct HomeTab: View {
         switch s.provider {
         case .claude: return "Claude"
         case .codex: return "Codex"
-        case .api: return s.apiService.label
+        case .api: return s.apiServiceLabel
         }
     }
 

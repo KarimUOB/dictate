@@ -67,7 +67,7 @@ enum AXContext {
 
     /// The element's role and subrole, or nil when either couldn't be read (a timeout or an error). An
     /// element without a subrole is fine; one without a role is not.
-    private static func kind(_ e: AXUIElement) -> (role: String, subrole: String?)? {
+    static func kind(_ e: AXUIElement) -> (role: String, subrole: String?)? {
         var ref: CFTypeRef?
         guard AXUIElementCopyAttributeValue(e, kAXRoleAttribute as CFString, &ref) == .success,
               let role = ref as? String else { return nil }
@@ -103,7 +103,7 @@ enum AXContext {
               FileManager.default.fileExists(atPath: url.appendingPathComponent("Contents/Frameworks/Electron Framework.framework").path)
         else { return }
         let err = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
-        log("electron accessibility for \(running.bundleIdentifier ?? "?"): \(err == .success ? "on" : "error \(err.rawValue)")")
+        log("electron accessibility: \(err == .success ? "on" : "error \(err.rawValue)")")
     }
 
     private static func string(_ e: AXUIElement, _ attribute: String) -> String? {

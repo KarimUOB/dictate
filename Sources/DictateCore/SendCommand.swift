@@ -6,7 +6,7 @@ import Foundation
 
 public enum SendCommand {
     private static let phrases = ["send it", "press enter", "hit enter", "ارسل", "ارسلها", "ارسله"]
-    private static let scratchPhrases = ["scratch that", "delete that", "delete previous", "امسح السابق", "احذف السابق", "امسح", "احذف"] // longest first
+    private static let scratchPhrases = ["scratch that", "delete previous", "امسح السابق", "احذف السابق", "امسح", "احذف"] // longest first
 
     /// Lower case, and for Arabic the hamza forms folded to alef and the vowel marks dropped, so "أَرسل" is "ارسل".
     private static func fold(_ c: Character) -> Character {
@@ -15,8 +15,10 @@ public enum SendCommand {
         return s.first ?? c
     }
 
-    /// Said on the way to the command: "… enough tokens. Um, send it." They go with it.
-    private static let fillers: Set<String> = ["um", "uh", "er", "erm", "hmm", "ok", "okay", "and", "so", "now", "then"]
+    /// Said on the way to the command: "… enough tokens. Um, okay, send it." They go with it. Real words ("now", "so",
+    /// "then") never do: "Call me now. Send it." keeps its "now".
+    private static let hesitations: Set<String> = ["um", "uh", "er", "erm", "hmm"]
+    private static let leadIns: Set<String> = ["ok", "okay"]
 
     /// `transcript` without its trailing spoken command, or nil when it doesn't end with one. The phrase must be its
     /// own sentence (the whole transcript, or after `.`, `!`, `?` or a line break; filler words in between don't
@@ -28,12 +30,14 @@ public enum SendCommand {
             var before = t.dropLast(phrase.count)
             guard let last = before.last else { return "" }
             guard last.isWhitespace else { continue } // "resend it"
-            // Back over fillers and the commas and full stops around them, as long as each is a whole word.
+            // Back over hesitations (even across their full stop) and lead-ins ("okay," but not "okay."), each a whole word.
             while true {
-                let trimmed = before.reversed().drop { $0.isWhitespace || $0 == "," || $0 == "." }
-                let word = String(trimmed.prefix { $0.isLetter }.reversed()).lowercased()
-                let rest = trimmed.dropFirst(word.count)
-                guard !word.isEmpty, fillers.contains(word), rest.first.map({ !$0.isLetter && !$0.isNumber }) ?? true else { break }
+                var back = before.reversed().drop { $0.isWhitespace }
+                let stop = back.first.flatMap { ",.".contains($0) ? $0 : nil }
+                if stop != nil { back = back.dropFirst() }
+                let word = String(back.prefix { $0.isLetter }.reversed()).lowercased()
+                let rest = back.dropFirst(word.count)
+                guard hesitations.contains(word) || (leadIns.contains(word) && stop != "."), rest.first.map({ !$0.isLetter && !$0.isNumber }) ?? true else { break }
                 before = before.prefix(rest.count)
             }
             let body = before.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -49,13 +53,15 @@ public enum SendCommand {
     /// it doesn't. As with `strip`, the phrase must be its own sentence: "Delete that file" is just words.
     public static func stripScratch(_ transcript: String) -> String? {
         var t = Substring(transcript).drop { $0.isWhitespace }
-        let word = t.prefix { $0.isLetter }.lowercased() // a filler before it, "Um, scratch that."
-        if fillers.contains(word) { t = t.dropFirst(word.count).drop { $0.isWhitespace || $0 == "," } }
+        let word = t.prefix { $0.isLetter }.lowercased() // a lead-in: "Um, scratch that." "No, scratch that."
+        let after = t.dropFirst(word.count)
+        if hesitations.contains(word) { t = after.drop { $0.isWhitespace || $0 == "," || $0 == "." } }
+        else if ["no", "ok", "okay"].contains(word), after.first == "," { t = after.dropFirst().drop { $0.isWhitespace } }
         for phrase in scratchPhrases where String(t.prefix(phrase.count).map(fold)) == phrase {
             let tail = t.dropFirst(phrase.count).drop { $0.isWhitespace && !$0.isNewline }
             guard let first = tail.first else { return "" }
             guard first.isNewline || ".!?؟".contains(first) else { continue }
-            return String(tail.drop { $0.isWhitespace || $0.isPunctuation })
+            return String(tail.drop { $0.isWhitespace || ".!?؟,".contains($0) }) // "-5 degrees" keeps its sign
         }
         return nil
     }

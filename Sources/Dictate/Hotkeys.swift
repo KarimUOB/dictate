@@ -73,6 +73,7 @@ extension App {
         if code == kSpace, let i = jobs.indices.last, jobs[i].stage == .recording, let t = jobs[i].heldBy, held[t] != nil {
             jobs[i].heldBy = nil
             jobs[i].locked = true
+            lockPress = t
             lockSpaceDown = true
             log("locked")
             pill.show(jobs[i]) // a lock beside the dots: sounds are muted while recording
@@ -111,35 +112,27 @@ extension App {
                   self.jobs.isEmpty, self.learnable?.at == l.at,
                   let fix = Corrections.find(pasted: l.text, now: nearby) else { return }
             let heard = fix.heard, fixed = fix.fixed, lower = fixed.lowercased()
-            // Offered three times and never taken: the person doesn't want this one.
-            guard fixed.contains(where: \.isLetter), self.offered[lower, default: 0] < 3 else { return }
             let entry = WordDictionary.shared.entries.first { $0.term.lowercased() == lower }
-            // "Write this when you hear that" only for a mishearing: a spelling close to the word, or something
-            // that is no word at all ("caswey"). "John" changed to "Sarah" is an edit, and such a rule would
-            // rewrite every John.
-            let alias = heard.lowercased() != lower
-                && entry?.aliases.contains(where: { $0.lowercased() == heard.lowercased() }) != true
-                && (fix.similar || Self.unknownWord(heard.lowercased()))
-            if entry != nil {
-                guard alias else { return } // the word is there, and so is this mishearing (or it is none)
-            } else {
-                // Worth an entry: a word no language the person uses knows (most names, jargon), or one with
-                // a capital in the middle of a sentence ("Claude"). Not "there" fixed to "their".
-                let name = fix.midSentence && fixed.first?.isUppercase == true && fixed.count > 2
-                    && !fixed.contains(where: { "'\u{2019}".contains($0) })
-                guard Self.unknownWord(lower) || name else { return }
-            }
+            // Offered three times and never taken: the person doesn't want this one.
+            guard self.offered[lower, default: 0] < 3,
+                  let offer = Corrections.offer(heard: heard, fixed: fixed, midSentence: fix.midSentence, similar: fix.similar,
+                                                aliases: entry?.aliases, unknown: Self.unknownWord) else { return }
+            let alias: String? = if case .newWord(let a) = offer { a } else { heard } // what to write when it is heard
             self.learnable = nil
             self.offered[lower, default: 0] += 1
             log("correction offered")
             Sounds.play("Ping", volume: 0.3) // a small ding: the offer is easy to miss, but it is no alarm
-            let text = entry == nil ? "Add “\(fixed)” to your dictionary?" : "Write “\(fixed)” when Dictate hears “\(heard)”?"
+            let text = switch offer {
+            case .mishearing: "Write “\(fixed)” when Dictate hears “\(heard)”?"
+            case .newWord(let a?): "Add “\(fixed)” and write it when Dictate hears “\(a)”?"
+            case .newWord(nil): "Add “\(fixed)” to your dictionary?"
+            }
             self.say(text, seconds: 12, button: "Add") { [weak self] in
                 let words = WordDictionary.shared
                 if let i = words.entries.firstIndex(where: { $0.term.lowercased() == lower }) {
-                    if alias { words.entries[i].aliases.append(heard) }
+                    if let alias { words.entries[i].aliases.append(alias) }
                 } else {
-                    words.entries.insert(DictEntry(term: fixed, aliases: alias ? [heard] : []), at: 0)
+                    words.entries.insert(DictEntry(term: fixed, aliases: alias.map { [$0] } ?? []), at: 0)
                 }
                 log("correction added")
                 self?.say("Added “\(fixed)”")
@@ -189,7 +182,15 @@ extension App {
     func release(_ t: Trigger, at now: TimeInterval) -> Bool {
         holdTimers.removeValue(forKey: t)?.cancel()
         guard let action = held.removeValue(forKey: t) else { return false }
-        route(presses.up(t, at: now), t, action)
+        let events = presses.up(t, at: now)
+        route(events, t, action)
+        // A tap under 0.25 s in hold mode gives no event: it still finishes a recording locked on with Space.
+        // Not the release of the press that was locked: that one keeps the recording going.
+        if t == lockPress {
+            lockPress = nil
+        } else if events.isEmpty, action == .dictate || action == .dictateArabic, let job = jobs.last, job.stage == .recording, job.locked {
+            finishRecording()
+        }
         return true
     }
 

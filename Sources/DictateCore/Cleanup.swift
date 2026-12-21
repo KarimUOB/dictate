@@ -8,8 +8,9 @@ public enum CleanupPolicy {
     static let fillers = ["um", "uh", "er", "erm", "like", "you know", "i mean", "basically", "actually", "sorry",
                           "no wait", "scratch that", "so yeah"]
 
-    /// At most 6 words and no filler or self-correction.
-    public static func shouldSkip(_ raw: String) -> Bool {
+    /// At most 6 words and no filler or self-correction, in the standard style: the others (Code, Casual…) always need the AI.
+    public static func shouldSkip(_ raw: String, style: Style = .standard) -> Bool {
+        guard style == .standard else { return false }
         let words = raw.lowercased().split { !($0.isLetter || $0.isNumber || $0 == "'") }
         guard words.count <= 6 else { return false }
         let padded = " " + words.joined(separator: " ") + " "
@@ -17,12 +18,13 @@ public enum CleanupPolicy {
     }
 
     /// Text ending in . ? or ! was punctuated by the engine and is left as it is. Otherwise: capitalise the
-    /// first letter (unless the first word already has capitals, e.g. "iPhone") and add a full stop.
+    /// first letter (unless the first word already has capitals, e.g. "iPhone") and add a full stop, if it ends in a
+    /// letter or a number ("Hi Karim," and "wait…" don't get one).
     public static func quickFormat(_ raw: String) -> String {
         let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let first = t.first, let last = t.last, !".?!؟".contains(last) else { return t }
         let firstWord = t.prefix { !$0.isWhitespace }
-        return (firstWord.contains(where: \.isUppercase) ? t : first.uppercased() + t.dropFirst()) + "."
+        return (firstWord.contains(where: \.isUppercase) ? t : first.uppercased() + t.dropFirst()) + (last.isLetter || last.isNumber ? "." : "")
     }
 }
 

@@ -18,6 +18,12 @@ public enum APIService: String, Codable, CaseIterable, Sendable {
         }
     }
 
+    /// `label`, but for Ollama and LM Studio at an address that isn't this Mac (`APIConfig.remoteHost`): where it really is.
+    public func label(remoteHost host: String?) -> String {
+        guard let host, self == .ollama || self == .lmstudio else { return label }
+        return "\(self == .ollama ? "Ollama" : "LM Studio") at \(host)"
+    }
+
     /// "" = none: the user types it.
     public var defaultBaseURL: String {
         switch self {
@@ -94,6 +100,12 @@ public struct APIConfig: Equatable, Sendable {
         while t.hasSuffix("/") { t.removeLast() }
         guard let u = URL(string: t), ["http", "https"].contains(u.scheme?.lowercased()), u.host?.isEmpty == false else { return nil }
         return u
+    }
+
+    /// The server's host when it isn't this Mac (not localhost, 127.0.0.1 or ::1); nil for this Mac or no address.
+    public var remoteHost: String? {
+        guard let host = base?.host?.lowercased(), !["localhost", "127.0.0.1", "::1", "[::1]"].contains(host) else { return nil }
+        return host
     }
 
     public var problem: APIProblem? {
@@ -179,13 +191,14 @@ public enum APIFailure: Error, Equatable, Sendable {
 
 /// What every provider's answer goes through.
 public enum AnswerText {
-    /// Without `<transcript>` tags (and `<think>…</think>` blocks, closed or not, which local reasoning models write when
-    /// `stripThinking`), trimmed; nil if nothing is left.
+    /// Without `<transcript>` tags wrapping the whole answer (and a `<think>…</think>` block, closed or not, at its very
+    /// start, which local reasoning models write when `stripThinking`), trimmed; nil if nothing is left. Tags
+    /// elsewhere are the answer's own words ("Wrap it in <think> tags").
     public static func clean(_ text: String?, stripThinking: Bool = false) -> String? {
         var t = text ?? ""
-        if stripThinking { t = t.replacingOccurrences(of: "(?s)<think>.*?(</think>|$)", with: "", options: .regularExpression) }
-        t = t.replacingOccurrences(of: "<transcript>", with: "").replacingOccurrences(of: "</transcript>", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if stripThinking { t = t.replacingOccurrences(of: "(?s)\\A\\s*<think>.*?(</think>|\\z)", with: "", options: .regularExpression) }
+        t = t.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.hasPrefix("<transcript>"), t.hasSuffix("</transcript>") { t = String(t.dropFirst(12).dropLast(13)).trimmingCharacters(in: .whitespacesAndNewlines) }
         return t.isEmpty ? nil : t
     }
 }

@@ -100,8 +100,9 @@ extension App {
 /// Whether `word`, the first word of `text`, keeps its capital: the first word of a dictionary term, a noun
 /// Apple's language model tags as a person, place or organisation ("Hi" is tagged as a place, Hawaii, but
 /// is no noun), or a word the model doesn't know at all ("Dubai", "Google"), which is most likely a name.
-private func isName(_ word: String, in text: String) -> Bool {
+@MainActor private func isName(_ word: String, in text: String) -> Bool {
     if WordDictionary.shared.entries.contains(where: { $0.term.split(separator: " ").first?.lowercased() == word.lowercased() }) { return true }
+    if App.unknownWord(word.lowercased()) { return true } // the spell checker rejects it in lower case: "English", "Dubai", "Monday"
     let tagger = NLTagger(tagSchemes: [.nameType, .lexicalClass])
     tagger.string = text
     let name = tagger.tag(at: text.startIndex, unit: .word, scheme: .nameType).0
@@ -116,6 +117,6 @@ private func frontTabURL(_ bundleID: String) -> String? {
     var err: NSDictionary?
     let url = NSAppleScript(source: "tell application id \"\(bundleID)\" to get URL of \(tab) of front window")?
         .executeAndReturnError(&err).stringValue
-    if let err { log("browser URL lookup failed for \(bundleID) (error \(err[NSAppleScript.errorNumber] ?? "?"))"); return nil }
+    if let err { log("browser URL lookup failed (error \(err[NSAppleScript.errorNumber] ?? "?"))"); return nil }
     return url
 }

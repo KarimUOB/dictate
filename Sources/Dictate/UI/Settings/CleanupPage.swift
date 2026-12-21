@@ -32,8 +32,10 @@ struct CleanupPage: View {
         if let problem { return problem }
         switch provider {
         case .claude, .codex: return "Your dictated text is sent to Claude or ChatGPT through your own login."
-        case .api: return [.ollama, .lmstudio].contains(service) ? "Your dictated text is sent to the model on this Mac."
-                                                                 : "Your dictated text is sent to \(service.label) with your own key."
+        case .api:
+            guard [.ollama, .lmstudio].contains(service) else { return "Your dictated text is sent to \(service.label) with your own key." }
+            return APIConfig(store.settings, key: "").remoteHost.map { "Your dictated text is sent over the network to the server at \($0), not kept on this Mac." }
+                ?? "Your dictated text is sent to the model on this Mac."
         }
     }
     private var isCustom: Bool { showCustom || !ModelCatalog.models(provider).contains { $0.id == model.wrappedValue } }
@@ -149,7 +151,7 @@ struct CleanupPage: View {
     @ViewBuilder private var apiRows: some View {
         CardRow(symbol: "network", title: "Service") {
             Picker("Service", selection: $store.settings.apiService) {
-                ForEach(APIService.allCases, id: \.self) { Text($0.label).tag($0) }
+                ForEach(APIService.allCases, id: \.self) { Text($0 == service ? store.settings.apiServiceLabel : $0.label).tag($0) }
             }
             .labelsHidden().fixedSize()
         }

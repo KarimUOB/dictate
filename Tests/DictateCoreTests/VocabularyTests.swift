@@ -7,6 +7,19 @@ import Testing
         #expect(Vocabulary.applyAliases("ask zorvick now", [DictEntry(term: "Zorvix", aliases: ["Zorvick"])]) == "ask Zorvix now")
     }
 
+    @Test(arguments: [
+        ("I met Karim Arafa", "I met Karim Arafa"),
+        ("I met Karim", "I met Karim Arafa"),
+        ("i met karim arafa", "i met Karim Arafa"),
+    ])
+    func anAliasThatIsAWordOfItsTermDoesNotDoubleIt(text: String, expected: String) {
+        let entries = [DictEntry(term: "Karim Arafa", aliases: ["Karim"])]
+        let once = Vocabulary.applyAliases(text, entries)
+        #expect(once == expected)
+        #expect(Vocabulary.applyAliases(once, entries) == once)
+        #expect(Vocabulary.applyAliases("github copilot", [DictEntry(term: "GitHub Copilot", aliases: ["copilot"])]) == "GitHub Copilot")
+    }
+
     @Test func aliasNotReplacedInsideWord() {
         #expect(Vocabulary.applyAliases("zorvicks", [DictEntry(term: "Zorvix", aliases: ["Zorvick"])]) == "zorvicks")
     }
@@ -51,6 +64,25 @@ import Testing
     @Test func expandSnippetInsideSentence() {
         #expect(Vocabulary.expandSnippets("send it to my email please", [Snippet(trigger: "my email", text: "a@b.c")])
             == "send it to a@b.c please")
+    }
+
+    @Test(arguments: ["Sure, what's my address, you ask.", "Sure, what\u{2019}s my address, you ask.", "Sure, whats my address, you ask."])
+    func aTriggerWithAnApostropheExpandsInsideASentence(text: String) {
+        #expect(Vocabulary.expandSnippets(text, [Snippet(trigger: "what's my address", text: "1 Main St")]) == "Sure, 1 Main St, you ask.")
+        #expect(Vocabulary.exactSnippet("What\u{2019}s my address?", [Snippet(trigger: "what's my address", text: "x")]) == "x")
+    }
+
+    @Test func insertedTextIsNotScannedForOtherTriggers() {
+        let snippets = [Snippet(trigger: "my email", text: "a@b.c"), Snippet(trigger: "sign off", text: "Regards, send to my email")]
+        #expect(Vocabulary.expandSnippets("Okay. Sign off.", snippets) == "Okay. Regards, send to my email.")
+        #expect(Vocabulary.expandSnippets("sign off and my email", snippets) == "Regards, send to my email and a@b.c")
+    }
+
+    @Test func anArabicTriggerWithoutHamzaMatchesTheTranscriptWithIt() {
+        let sn = [Snippet(trigger: "ايميلي", text: "a@b.c"), Snippet(trigger: "أهلا", text: "hello")]
+        #expect(Vocabulary.expandSnippets("ارسل إيميلِي الآن", sn) == "ارسل a@b.c الآن")
+        #expect(Vocabulary.expandSnippets("قال اهلا", sn) == "قال hello")
+        #expect(Vocabulary.exactSnippet("إِيميلي", sn) == "a@b.c")
     }
 
     @Test func entryJSONShapeUnchanged() throws {

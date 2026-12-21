@@ -145,7 +145,8 @@ final class IslandPanel: NSPanel {
     /// On the screen with the mouse: under the notch (Automatic, notched screen), else at the chosen spot.
     /// `animated`: glides there (after a drop).
     private func place(animated: Bool = false) {
-        let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main ?? NSScreen.screens[0]
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main ?? NSScreen.screens.first
+        else { return } // no display attached
         let size = Self.canvas, vf = screen.visibleFrame
         let origin: NSPoint
         let position = Store.shared.settings.pillPosition
@@ -357,8 +358,9 @@ final class IslandPanel: NSPanel {
     private func drop() {
         let r = model.islandRect, f = panel.frame
         let c = NSPoint(x: f.minX + r.midX, y: f.minY + Self.canvas.height - r.midY)
-        let screen = NSScreen.screens.first(where: { $0.frame.contains(c) })
-            ?? NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main ?? NSScreen.screens[0]
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(c) })
+            ?? NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main ?? NSScreen.screens.first
+        else { return }
         let vf = screen.visibleFrame
         let spot = PillPosition.nearest(x: min(max((c.x - vf.minX) / vf.width, 0), 1),
                                         y: min(max((vf.maxY - c.y) / vf.height, 0), 1))
