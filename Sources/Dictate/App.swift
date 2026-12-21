@@ -622,9 +622,15 @@ struct Job {
             jobs[i].target.autoSend = true
             log("press enter (after paste)")
             if jobs[i].stage == .recording { finishRecording() }
-        } else if NSWorkspace.shared.frontmostApplication?.processIdentifier != getpid() {
-            log("press enter")
-            Paster.key(36) // Return
+        } else {
+            // After any paste still on its way, so Return can't land before the text it sends.
+            let previous = pasting
+            pasting = Task { @MainActor in
+                await previous?.value
+                guard NSWorkspace.shared.frontmostApplication?.processIdentifier != getpid() else { return }
+                log("press enter")
+                Paster.key(36) // Return
+            }
         }
     }
 
