@@ -46,10 +46,11 @@ import Testing
     }
 
     @Test func claudeArgsContainModelEffortAndIsolationFlags() {
-        let a = CLIInvocation.claude(model: "claude-haiku-5-5", effort: .low, systemPrompt: "P")
+        let a = CLIInvocation.claude(model: "claude-haiku-5-5", effort: .low, systemPromptFile: "/p/prompt.txt")
         #expect(has(a, ["--model", "claude-haiku-5-5"]))
         #expect(has(a, ["--effort", "low"]))
-        #expect(has(a, ["--system-prompt", "P"]))
+        #expect(has(a, ["--system-prompt-file", "/p/prompt.txt"]))
+        #expect(!a.contains("--system-prompt")) // the prompt itself never goes in the arguments
         #expect(a.contains("--strict-mcp-config"))
         #expect(a.contains("--no-session-persistence"))
         #expect(has(a, ["--tools", ""]))
@@ -64,7 +65,8 @@ import Testing
         #expect(has(a, ["-m", "gpt-6-luna"]))
         #expect(has(a, ["-c", "model_reasoning_effort=medium"]))
         #expect(has(a, ["--sandbox", "read-only"]))
-        #expect(has(a, ["--disable", "shell_tool"]))
+        for f in CLIInvocation.codexDisabledFeatures { #expect(has(a, ["--disable", f])) }
+        #expect(CLIInvocation.codexDisabledFeatures.contains("shell_tool"))
         for flag in ["--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules"] {
             #expect(a.contains(flag))
         }
@@ -72,7 +74,7 @@ import Testing
 
     @Test func emptyModelLeavesTheCLIDefault() {
         #expect(!CLIInvocation.codex(model: "", effort: .low).contains("-m"))
-        #expect(!CLIInvocation.claude(model: "", effort: .low, systemPrompt: "P").contains("--model"))
+        #expect(!CLIInvocation.claude(model: "", effort: .low, systemPromptFile: "/p").contains("--model"))
         #expect(ModelCatalog.resolve(.claude, "") == "claude-haiku-5-5")
         #expect(ModelCatalog.resolve(.codex, "") == "gpt-6-luna")
         #expect(CLIInvocation.codex(model: "gpt-6-luna", effort: .low).contains("-m"))
@@ -137,7 +139,7 @@ import Testing
 
     @Test func codexRPCBuildersMakeOneJSONLine() {
         #expect(CodexRPC.launchArguments.first == "app-server")
-        #expect(CodexRPC.launchArguments.contains("shell_tool"))
+        for f in CLIInvocation.codexDisabledFeatures { #expect(has(CodexRPC.launchArguments, ["--disable", f])) }
         let i = object(CodexRPC.initialize(id: 1, version: "0.9.1"))
         #expect(i["method"] as? String == "initialize" && i["id"] as? Int == 1)
         #expect(((i["params"] as? [String: Any])?["clientInfo"] as? [String: String])?["name"] == "dictate")

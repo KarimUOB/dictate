@@ -68,19 +68,29 @@ public enum ModelCatalog {
 public enum CLIInvocation {
     /// A warm `claude -p` that reads stream-json user messages from stdin, with no tools, MCP servers,
     /// settings files, slash commands or saved sessions.
-    public static func claude(model: String, effort: Effort, systemPrompt: String) -> [String] {
-        ["-p"] + (model.isEmpty ? [] : ["--model", model]) + ["--effort", effort.rawValue, "--system-prompt", systemPrompt,
+    /// The prompt is read from `systemPromptFile`, not passed as an argument: `ps` shows every account the arguments.
+    public static func claude(model: String, effort: Effort, systemPromptFile: String) -> [String] {
+        ["-p"] + (model.isEmpty ? [] : ["--model", model]) + ["--effort", effort.rawValue, "--system-prompt-file", systemPromptFile,
          "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
          "--no-session-persistence", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
     }
 
+    /// Everything that lets Codex act or load outside content: the text it cleans is read from the screen, so
+    /// it is untrusted. Names of Codex 0.177.4 (`codex features list`); an unknown name makes Codex refuse to
+    /// start (the exec fallback then fails too), so a removed name must be dropped here when Codex changes.
+    public static let codexDisabledFeatures = ["shell_tool", "unified_exec", "apps", "plugins", "remote_plugin", "hooks",
+        "browser_use", "browser_use_external", "browser_use_full_cdp_access", "in_app_browser", "computer_use",
+        "view_image", "image_generation", "multi_agent", "goals", "tool_suggest"]
+    /// The same switches as flags, plus web search (a setting, not a feature).
+    public static let codexToolOff = codexDisabledFeatures.flatMap { ["--disable", $0] } + ["-c", #"web_search="disabled""#]
+
     /// One `codex exec` run: the whole prompt comes from stdin ("-"), events come back as JSON lines.
-    /// Read-only sandbox, no shell tool, no user config or rules, no saved session, no git repo needed.
+    /// Read-only sandbox, no agent features, no user config or rules, no saved session, no git repo needed.
     /// Codex reads stdin to its end before starting, so it can't wait for input: this is the fallback for
     /// `CodexRPC`, the long-lived `codex app-server` that is used first.
     public static func codex(model: String, effort: Effort) -> [String] {
         ["exec", "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules",
-         "--sandbox", "read-only", "--disable", "shell_tool", "-c", "model_reasoning_effort=\(effort.rawValue)"]
+         "--sandbox", "read-only"] + codexToolOff + ["-c", "model_reasoning_effort=\(effort.rawValue)"]
             + (model.isEmpty || model == ModelCatalog.codexOwnChoice ? [] : ["-m", model]) + ["-"]
     }
 }
@@ -88,8 +98,9 @@ public enum CLIInvocation {
 /// `codex app-server`: one long-lived process speaking JSON-RPC, one JSON object per line. Experimental in
 /// Codex, so `CLIInvocation.codex` stays as the fallback. Builders return one line ending in "\n".
 public enum CodexRPC {
-    /// No shell tool, none of the user's MCP servers and no AGENTS.md instructions; stdio is the default transport.
-    public static let launchArguments = ["app-server", "--disable", "shell_tool", "-c", "mcp_servers={}", "-c", "project_doc_max_bytes=0"]
+    /// No agent features, none of the user's MCP servers and no AGENTS.md instructions; stdio is the default transport.
+    /// The server has no `--ignore-user-config`, so these overrides are all there is.
+    public static let launchArguments = ["app-server"] + CLIInvocation.codexToolOff + ["-c", "mcp_servers={}", "-c", "project_doc_max_bytes=0"]
 
     public static func initialize(id: Int, version: String) -> Data {
         request("initialize", id, ["clientInfo": ["name": "dictate", "title": "Dictate", "version": version]])

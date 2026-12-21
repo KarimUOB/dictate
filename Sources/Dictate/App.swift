@@ -445,6 +445,7 @@ struct Job {
            let rest = SendCommand.strip(raw) {
             log("send command")
             jobs[i].target.autoSend = true
+            jobs[i].target.autoSendFromURL = false // asked for: no tab check
             raw = rest
         }
         // Starting with "scratch that": the dictation before it is taken back, then what follows pastes in its place.
@@ -577,7 +578,7 @@ struct Job {
                             try? await Task.sleep(for: .milliseconds(200)) // the app applies the undo before Return
                         }
                     }
-                    if self.pressEnterAfterPaste(job.target) { // only into the app that was dictated into
+                    if await self.pressEnterAfterPaste(job.target) { // only into the app that was dictated into
                         log("press enter")
                         Paster.key(36) // Return
                         self.lastPaste?.sent = true // ⌘Z can't take back what was sent
@@ -692,6 +693,7 @@ struct Job {
             if case .edit = jobs[i].kind { Sounds.beep(); return } // an edit replaces a selection: nothing to send
             guard jobs[i].target.pid != getpid() else { return } // never Enter into Dictate's own windows
             jobs[i].target.autoSend = true
+            jobs[i].target.autoSendFromURL = false // asked for: no tab check
             log("press enter (after paste)")
             if jobs[i].stage == .recording { finishRecording() }
         } else {

@@ -119,7 +119,11 @@ codesign --force --sign "$IDENTITY" -o runtime --preserve-metadata=entitlements 
 codesign --force --sign "$IDENTITY" -o runtime $FW/Versions/B/Autoupdate
 codesign --force --sign "$IDENTITY" -o runtime $FW/Versions/B/Updater.app
 codesign --force --sign "$IDENTITY" -o runtime $FW
-codesign --force --sign "$IDENTITY" $APP
+# The app itself runs hardened too: without it any process could load code into Dictate (DYLD_INSERT_LIBRARIES)
+# and use its microphone, Accessibility and Input Monitoring grants. Hardened, it needs an entitlement for each
+# protected thing it does: the microphone, and Apple events (the browser tab's address). Library validation is
+# off in the entitlements because a self-signed certificate has no Team ID (see the file).
+codesign --force --sign "$IDENTITY" -o runtime --entitlements Resources/Dictate.entitlements $APP
 codesign --verify --deep --strict $APP
 echo "signed $APP: $VERSION ($BUILD), updates $([[ -n $KEY ]] && echo on || echo 'not configured')"
 

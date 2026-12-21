@@ -8,6 +8,7 @@ struct Target {
     var bundleID: String
     var pid: pid_t
     var autoSend: Bool
+    var autoSendFromURL = false // auto-send came from the tab's address alone: checked again before Enter
     var style: Style
 }
 
@@ -60,7 +61,7 @@ extension App {
             if (spaced ? String(joined.dropFirst()) : joined) != text { log("first word lower-cased") }
             text = joined
         }
-        let sent = pressEnterAfterPaste(t)
+        let sent = await pressEnterAfterPaste(t)
         typedSincePaste = false // before the paste: keys pressed while it settles count too
         let pasted = await Paster.paste(text, enter: sent, typingFallback: Store.shared.settings.typingFallback)
         if !pasted { noticeCopied(openAccessibility: true) }
@@ -70,9 +71,17 @@ extension App {
     }
 
     /// Enter after pasting, only if the dictation's app is in front: the paste goes to whatever app is
-    /// frontmost, and Enter there could send a message or run a command.
-    func pressEnterAfterPaste(_ t: Target) -> Bool {
+    /// frontmost, and Enter there could send a message or run a command. Sending that came from a web
+    /// address needs the front tab to still be on one: the person may have switched tabs meanwhile.
+    func pressEnterAfterPaste(_ t: Target) async -> Bool {
         guard t.autoSend else { return false }
+        if t.autoSendFromURL {
+            let s = Store.shared.settings, bundleID = t.bundleID
+            let still = await withCheckedContinuation { c in
+                tabQueue.async { c.resume(returning: AutoSend.shouldSend(bundleID: bundleID, tabURL: frontTabURL(bundleID), rules: s.appRules, urls: s.autoSendURLs)) }
+            }
+            guard still else { log("tab changed; no Enter"); return false }
+        }
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == t.pid else {
             log("front app changed; no Enter")
             return false
@@ -91,7 +100,8 @@ extension App {
             let send = AutoSend.shouldSend(bundleID: bundleID, tabURL: frontTabURL(bundleID), rules: s.appRules, urls: s.autoSendURLs)
             DispatchQueue.main.async {
                 guard send else { return }
-                if let i = self.jobIndex(id) { self.jobs[i].target.autoSend = true } else { self.waiting[id]?.target.autoSend = true }
+                if let i = self.jobIndex(id) { self.jobs[i].target.autoSend = true; self.jobs[i].target.autoSendFromURL = true }
+                else { self.waiting[id]?.target.autoSend = true; self.waiting[id]?.target.autoSendFromURL = true }
             }
         }
     }

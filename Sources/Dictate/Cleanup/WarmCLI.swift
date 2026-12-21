@@ -1,3 +1,4 @@
+import CryptoKit
 import DictateCore
 import Foundation
 
@@ -268,13 +269,30 @@ final class WarmCLI: @unchecked Sendable {
     /// prompt, so the prompt goes first in its input, as in `run`.
     static func runCold(_ provider: Provider, _ config: Config, message: String) async throws -> String {
         guard let exe = locate(provider.rawValue) else { throw Failure.notInstalled }
-        return try await runCold(exe, args: args(provider, config),
+        return try await runCold(exe, args: try args(provider, config),
                                  message: provider == .codex ? config.systemPrompt + "\n\n" + message : message)
     }
 
-    static func args(_ provider: Provider, _ c: Config) -> [String] {
+    /// Claude's prompt goes in a file only we can read, not in the arguments that `ps` shows to every account.
+    /// Named by its content, so a run with another prompt (edit, translate) never changes a file a starting process reads;
+    /// files untouched for 10 minutes are removed (a process reads its file only at start).
+    private static func promptFile(_ prompt: String) throws -> String {
+        let hash = SHA256.hash(data: Data(prompt.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+        let url = appSupport.appendingPathComponent("cleanup-prompt-\(hash).txt")
+        let fm = FileManager.default
+        for old in (try? fm.contentsOfDirectory(at: appSupport, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        where old != url && old.lastPathComponent.hasPrefix("cleanup-prompt-")
+            && ((try? old.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast).timeIntervalSinceNow < -600 {
+            try? fm.removeItem(at: old)
+        }
+        try? fm.removeItem(at: url) // a new file is created 0600, whatever the old one was
+        guard fm.createFile(atPath: url.path, contents: Data(prompt.utf8), attributes: [.posixPermissions: 0o600]) else { throw Failure.cannotStart }
+        return url.path
+    }
+
+    static func args(_ provider: Provider, _ c: Config) throws -> [String] {
         switch provider {
-        case .claude: return CLIInvocation.claude(model: c.model, effort: c.effort, systemPrompt: c.systemPrompt)
+        case .claude: return CLIInvocation.claude(model: c.model, effort: c.effort, systemPromptFile: try promptFile(c.systemPrompt))
         case .codex: return CLIInvocation.codex(model: c.model, effort: c.effort)
         case .api: return [] // never run as a process
         }
@@ -284,7 +302,7 @@ final class WarmCLI: @unchecked Sendable {
 
     private func start(_ c: Config) throws -> Proc {
         guard let exe = Self.locate(provider.rawValue) else { throw Failure.notInstalled }
-        return try Proc(exe, Self.args(provider, c))
+        return try Proc(exe, try Self.args(provider, c))
     }
 
     /// Not installed: nothing to warm and nothing to log (cleanup then behaves as off).
