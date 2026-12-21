@@ -140,6 +140,7 @@ import Testing
         s.showTips = false
         s.sendBySaying = true
         s.learnCorrections = false
+        s.nudgesShown = ["lock": [Date(timeIntervalSince1970: 1_000_000_000)]]
         s.onboardingDone = true
         s.modelApproved = false
         // Every field must differ from its default, or a key that init(from:) forgets to read goes unnoticed.

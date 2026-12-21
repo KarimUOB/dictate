@@ -121,6 +121,7 @@ public struct Settings: Codable, Equatable, Sendable {
     public var showTips = true // a tip under each Settings page and one in the menu-bar panel
     public var sendBySaying = false // a dictation ending in "send it" or "press enter" is sent with Enter
     public var learnCorrections = true // a word fixed by hand right after a paste is offered to the dictionary
+    public var nudgesShown: [String: [Date]] = [:] // per `Nudge` name: when it was shown (see `Nudges`)
     public var onboardingDone = false
     /// False only on a fresh install, until the user presses Download in setup: the speech model isn't
     /// downloaded before that. True for every existing settings file (a missing key keeps this default).
@@ -210,6 +211,7 @@ public extension Settings {
         read(.showTips, &showTips)
         read(.sendBySaying, &sendBySaying)
         read(.learnCorrections, &learnCorrections)
+        read(.nudgesShown, &nudgesShown)
         read(.onboardingDone, &onboardingDone)
         read(.modelApproved, &modelApproved)
     }

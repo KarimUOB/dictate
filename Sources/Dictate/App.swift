@@ -64,6 +64,7 @@ struct Job {
     var notice: String? // shown in the pill after its paste (clean-up failed: pasted as spoken)
     var locked = false // a held recording locked on with Space: releasing the shortcut no longer stops it
     var unattended = false // stopped by the silence watch: goes to History only, nobody is there to paste into
+    var hints: Set<Nudge> = [] // nudges this dictation qualifies for, shown after its paste (see `nudgeAfterPaste`)
 }
 
 @MainActor final class App: NSObject, NSApplicationDelegate {
@@ -118,8 +119,9 @@ struct Job {
     var held: [Trigger: Action] = [:] // shortcuts down now, and the action each press is for
     var holdTimers: [Trigger: DispatchWorkItem] = [:]
     var releasedHolds: Set<Trigger> = [] // push-to-talk releases since each trigger's last start
-    var lastPaste: (pid: pid_t, sent: Bool)? // the newest dictation's paste, while ⌘Z could still take it back
+    var lastPaste: (pid: pid_t, sent: Bool, at: Date)? // the newest dictation's paste, while ⌘Z could still take it back
     var typedSincePaste = false // a key was pressed since (set by the event tap)
+    var enterCounts: [String: Int] = [:] // per app: how often Return was the first key after a paste this run
     var silence: SilenceWatch? // the recording in progress's, for "Stop listening after silence"
     var learnable: (pid: pid_t, text: String, at: Date)? // the newest dictation's paste, while a fix of one word in it could be offered
     var correctionCheck: DispatchWorkItem? // the check waiting for typing to pause
@@ -444,8 +446,11 @@ struct Job {
             raw = rest
             if rest.isEmpty { settle(id, nil); pressEnter(); return } // only the command was said
         }
+        let s = Store.shared.settings
         switch jobs[i].kind {
-        case .dictate: break
+        case .dictate:
+            if !s.cleanupEnabled, Nudges.hasFillers(raw) { jobs[i].hints.insert(.cleanup) }
+            if jobs[i].context?.selected?.isEmpty == false { jobs[i].hints.insert(.editByVoice) }
         case .edit(let selected):
             jobs[i].stage = .cleaning
             switch await runOnce(id, .edit, Prompts.edit, editMessage(selected: selected, instruction: raw)) {
@@ -471,7 +476,6 @@ struct Job {
         }
         if let snip = Snippets.shared.exactMatch(raw) { settle(id, snip); return }
         // Cleanup off or skipped, or the provider not ready: the transcript as it is. Short clean dictations skip the AI.
-        let s = Store.shared.settings
         guard s.cleanupEnabled, !jobs[i].skipCleanup, s.providerProblem == nil else {
             settle(id, expanded(raw)); return
         }
@@ -560,7 +564,9 @@ struct Job {
                 let spacing: Bool = { if case .edit = job.kind { return false }; return true }()
                 let pasted = await self.paste(text, into: job.target, spacing: spacing)
                 if job.kind != .dictate || job.arabic { self.learnable = nil } // translations and Arabic are never learned from
-                if pasted, let notice = job.notice { self.say(notice) }
+                if pasted {
+                    if let notice = job.notice { self.say(notice) } else { self.nudgeAfterPaste(job, text: text) }
+                }
             }
         }
     }
@@ -583,6 +589,10 @@ struct Job {
                 startRecording(arabic: action == .dictateArabic || arabicForFrontApp, heldBy: heldBy)
             } else {
                 skipShown()
+                nudgeSoon(.newRecording, "No need to wait: Dictate can start your next dictation while the last one is cleaned.", button: "Turn on") { [weak self] in
+                    Store.shared.settings.tapWhileProcessing = .newRecording
+                    self?.say("On: a tap now starts the next dictation")
+                }
             }
         }
     }

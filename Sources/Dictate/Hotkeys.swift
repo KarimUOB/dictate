@@ -82,8 +82,10 @@ extension App {
         let t = Trigger.key(code: code, modifiers: Trigger.modifiers(e.flags.rawValue))
         let b = binding(t)
         if b == nil { // an ordinary key: Undo last dictation no longer knows what ⌘Z would undo
+            let first = !typedSincePaste
             typedSincePaste = true
             if learnable != nil { scheduleCorrectionCheck() }
+            if first, code == 36, Trigger.modifiers(e.flags.rawValue) == 0 { countEnterAfterPaste() } // Return
         }
         return press(t, b, at: now)
     }
@@ -208,7 +210,11 @@ extension App {
                 perform(action, heldBy: t)
             case .stop:
                 releasedHolds.insert(t)
-                if let job = jobs.last, job.stage == .recording, job.heldBy == t { finishRecording() }
+                if let job = jobs.last, job.stage == .recording, job.heldBy == t {
+                    finishRecording()
+                    // Held 30 s or more and never locked: Space would have kept it recording hands-free.
+                    if let i = jobs.indices.last, jobs[i].id == job.id, (jobs[i].duration ?? 0) >= 30 { jobs[i].hints.insert(.lock) }
+                }
             }
         }
     }

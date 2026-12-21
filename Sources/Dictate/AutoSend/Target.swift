@@ -64,7 +64,7 @@ extension App {
         typedSincePaste = false // before the paste: keys pressed while it settles count too
         let pasted = await Paster.paste(text, enter: sent, typingFallback: Store.shared.settings.typingFallback)
         if !pasted { noticeCopied(openAccessibility: true) }
-        lastPaste = pasted && !Paster.typedLast ? (t.pid, sent) : nil
+        lastPaste = pasted && !Paster.typedLast ? (t.pid, sent, Date()) : nil
         learnable = pasted && spacing && !sent ? (t.pid, text, Date()) : nil
         return pasted
     }

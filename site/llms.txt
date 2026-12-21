@@ -109,6 +109,7 @@ The first-run setup window has an "AI Cleanup" row with three choices. The same 
 - Say a snippet's trigger on its own and its text is pasted instantly, with no AI involved.
 - With "Tap while processing" set to "Start a new recording", you can dictate again while the last one is still being cleaned up; dictations paste in spoken order.
 - Settings → Tips lists every tip and the fixes for common problems.
+- Occasionally Dictate shows a tip in the pill when a feature would have helped with what you just did (at most two per feature, one every 15 minutes); the Tips switch turns them off.
 
 ## Troubleshooting
 
