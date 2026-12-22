@@ -36,21 +36,15 @@ import SwiftUI
     /// The popover closed on this click's mouse-down (a click on the icon while it was open).
     var justClosed: Bool { Date().timeIntervalSince(closedAt) < 0.3 }
 
-    /// Builds the panel's view. Done at launch, not at the first click: while the first build ran, a
-    /// double-click's second click on the icon was lost.
-    func prepare(_ app: App) {
-        guard popover.contentViewController == nil else { return }
-        let host = NSHostingController(rootView: PanelView(app: app, panel: self))
-        host.sizingOptions = [.preferredContentSize]
-        popover.contentViewController = host
-        host.view.layoutSubtreeIfNeeded()
-    }
-
     func toggle(_ app: App, from button: NSStatusBarButton) {
         if popover.isShown { close(); return }
         // The popover closes on the mouse-down outside it: that same click on the icon must not reopen it.
         guard Date().timeIntervalSince(closedAt) > 0.3 else { return }
-        prepare(app)
+        if popover.contentViewController == nil {
+            let host = NSHostingController(rootView: PanelView(app: app, panel: self))
+            host.sizingOptions = [.preferredContentSize]
+            popover.contentViewController = host
+        }
         tab = .home // every open starts on Home
         globeConflict = GlobeKey.conflicts(usageType: UserDefaults(suiteName: "com.apple.HIToolbox")?.object(forKey: "AppleFnUsageType") as? Int,
                                            usesFn: Store.shared.settings.shortcuts.contains { $0.trigger == .fn })

@@ -22,29 +22,18 @@ extension App {
         }
     }
 
-    /// A mouse-down on the icon. The second one within the system's double-click time of a click that opens
-    /// the panel copies the latest dictation instead, whether the panel has opened yet or not; it is
-    /// swallowed (nil) so the button doesn't act on it too.
-    func iconMouseDown(_ e: NSEvent) -> NSEvent? {
-        if e.timestamp - openClickAt < NSEvent.doubleClickInterval {
-            openClickAt = 0
-            pendingOpen?.cancel(); pendingOpen = nil
-            copyLatest()
-            return nil
-        }
-        openClickAt = panel.isShown ? 0 : e.timestamp // a click that closes the panel starts no double-click
-        return e
-    }
-
-    /// The icon's click: opens the panel, or closes it. A double-click's second click never gets here
-    /// (`iconMouseDown` takes it).
+    /// The icon's click: opens the panel, or closes it. Two clicks within the double-click time copy the
+    /// latest dictation instead; the panel opens only after the double-click time has passed.
     @objc func togglePanel() {
         guard let b = statusItem.button else { return }
         if panel.isShown { pendingOpen?.cancel(); panel.toggle(self, from: b); return } // closing: no wait
         if panel.justClosed && pendingOpen == nil { return } // this click already closed it
-        // ponytail: the panel waits 0.15 s, so a fast double-click copies without the panel flashing open;
-        // a slower one sees it start to open, then close
-        pendingOpen?.cancel()
+        if let pending = pendingOpen, !pending.isCancelled { // second click inside the wait: a double-click
+            pending.cancel(); pendingOpen = nil
+            copyLatest()
+            return
+        }
+        // ponytail: the panel waits out the double-click time (capped at 0.15 s) so a second click can still copy
         let open = DispatchWorkItem { [weak self] in guard let self else { return }; self.pendingOpen = nil; self.panel.toggle(self, from: b) }
         pendingOpen = open
         DispatchQueue.main.asyncAfter(deadline: .now() + min(NSEvent.doubleClickInterval, 0.15), execute: open)

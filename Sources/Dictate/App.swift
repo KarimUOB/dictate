@@ -95,7 +95,6 @@ struct Job {
     var snipWatch: Any?
     var cleanupWatch: Any?
     var pendingOpen: DispatchWorkItem? // a click's panel, waiting to see if a second click makes it a double-click
-    var openClickAt: TimeInterval = 0 // when the click that opens the panel went down (system uptime); 0 = none to pair with
     let network = NWPathMonitor()
     var online: Bool { panel.online }
     var boostWatch: Any?
@@ -153,13 +152,6 @@ struct Job {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.target = self
         statusItem.button?.action = #selector(togglePanel)
-        // The second click of a double-click is taken here, on its mouse-down: once the panel is open (or
-        // opening) the button's own action no longer fires for a click on the icon.
-        NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] e in
-            guard let self, e.window === self.statusItem.button?.window else { return e }
-            return self.iconMouseDown(e)
-        }
-        DispatchQueue.main.async { self.panel.prepare(self) }
         updateIcon()
         recorder.onLevel = { [weak self] l in
             guard let self else { return }
