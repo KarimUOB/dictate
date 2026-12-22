@@ -202,7 +202,7 @@
   <a class="brand" href="/"><img src="icon-128.png" alt="" width="64" height="64">Dictate</a>
   <nav aria-label="Links">
     <a class="plain" href="https://github.com/KarimUOB/dictate">GitHub</a>
-    <a class="button" href="https://github.com/KarimUOB/dictate/releases/latest/download/Dictate.zip">Download</a>
+    <a class="button" href="/install#start">Download</a>
   </nav>
 </header>
 
@@ -210,9 +210,9 @@
   <section class="hero">
     <h1>Say it. <br class="phone">It&rsquo;s typed.</h1>
     <p>Free dictation for the Mac. Press a key, speak, and your words are typed into whatever app you&rsquo;re in.</p>
-    <a class="button" href="https://github.com/KarimUOB/dictate/releases/latest/download/Dictate.zip">Download for Mac</a>
+    <a class="button" href="/install#start">Download for Mac</a>
     <p class="needs">Needs macOS 26 on an Apple Silicon Mac. 14 MB.</p>
-    <p class="needs">macOS will warn you the first time you open it. <a href="#install">Here are the steps.</a></p>
+    <p class="needs">macOS will warn you the first time you open it. <a href="/install">Here are the steps.</a></p>
 
     <div class="scene" id="scene" data-state="idle">
       <div class="wall" aria-hidden="true"><div class="beam"></div><div class="beam"></div><div class="beam"></div><div class="beam"></div><div class="beam"></div></div>
@@ -296,10 +296,10 @@
   <section class="split" id="install">
     <div>
       <h2>First launch</h2>
-      <p>macOS warns you once. Apple charges a yearly fee to remove that warning, and Dictate is free.</p>
+      <p>macOS warns you once.</p>
     </div>
     <ol>
-      <li><a href="https://github.com/KarimUOB/dictate/releases/latest/download/Dictate.zip">Download Dictate</a>, drag it into Applications and open it. macOS says it can&rsquo;t check the app: click Done.</li>
+      <li><a href="/install#start">Download Dictate</a>, drag it into Applications and open it. macOS says it can&rsquo;t check the app: click Done.</li>
       <li>In System Settings, open Privacy &amp; Security, scroll to the bottom and click Open Anyway. macOS asks for your password or Touch ID. Only this once.
         <details class="fine"><summary>No Open Anyway button?</summary>Remove the download flag in Terminal, then open Dictate again: <code>xattr -dr com.apple.quarantine /Applications/Dictate.app</code></details></li>
       <li>Follow the checklist: the microphone, two permissions and your language. The speech model is a one-time download, about 450 MB for English.</li>
@@ -376,7 +376,8 @@
   said.textContent = "Play an example. Then " + (touch ? "tap the icon in the menu bar twice." : "double-click the icon in the menu bar.");
 
   // A phone can't install a Mac app: its download links send the page on (AirDrop, Messages) instead.
-  if (navigator.share && touch) document.querySelectorAll('a[href$="Dictate.zip"]').forEach(a => {
+  // (The download links go to /install#start: that page starts the download and shows the first-launch steps.)
+  if (navigator.share && touch) document.querySelectorAll('a[href$="#start"]').forEach(a => {
     a.textContent = a.closest("header") ? "Send to my Mac" : a.classList.contains("button") ? "Send this page to my Mac" : "Send this page to your Mac";
     a.addEventListener("click", e => { e.preventDefault(); navigator.share({ title: "Dictate", url: location.href }).catch(() => {}); });
   });

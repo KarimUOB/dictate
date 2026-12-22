@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Opening Dictate for the first time</title>
+<meta name="description" content="macOS warns you the first time you open Dictate. Three steps, with pictures, to get past the warning once.">
+<link rel="canonical" href="https://dictate.karimarafa.dev/install">
+<link rel="icon" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/YoungSerif.woff2" as="font" type="font/woff2" crossorigin>
+<meta name="color-scheme" content="dark">
+<style>
+  /* ponytail: the base styles (to "footer") are copied from index.html; move both to one stylesheet if a third page comes */
+  @font-face { font-family: "Young Serif"; src: url(fonts/YoungSerif.woff2) format("woff2"); font-display: swap; }
+  :root {
+    --coal: #1c1b1a;
+    --line: #3a3735;
+    --bone: #ece6dc;
+    --ash: #a59e93;
+    --ember: #ff7a4d;
+    --dusk: #150d1a;
+    --serif: "Young Serif", "Iowan Old Style", Georgia, serif;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+    --ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; /* the Mac's own, for the Mac's own interface */
+    --wrap: 66rem;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; background: var(--coal); }
+  body { margin: 0; color: var(--bone); font: 0.9375rem/1.75 var(--mono); background: radial-gradient(90rem 40rem at 50% -6rem, #2b2927 0%, var(--coal) 70%) no-repeat var(--coal); overflow-x: hidden; }
+  body::after { content: ""; position: fixed; inset: 0; z-index: 50; pointer-events: none; opacity: 0.2; mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1.1 -0.1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+  img { max-width: 100%; height: auto; display: block; }
+  a { color: inherit; text-underline-offset: 0.25em; text-decoration-thickness: 1px; text-decoration-color: var(--ash); }
+  a:hover { text-decoration-color: currentColor; }
+  :focus-visible { outline: 2px solid var(--bone); outline-offset: 3px; border-radius: 6px; }
+  h1, h2 { font-family: var(--serif); font-weight: 400; margin: 0; }
+  p { margin: 0; text-wrap: pretty; }
+  .wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 1.5rem; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-top: 1.4rem; padding-bottom: 1.4rem; }
+  .brand { display: flex; align-items: center; gap: 0.65rem; font: 1.5rem/1 var(--serif); text-decoration: none; }
+  .brand img { width: 2.1rem; height: 2.1rem; }
+  .top nav { font-size: 0.85rem; }
+  .top nav a { text-decoration: none; color: var(--ash); }
+  .top nav a:hover { color: var(--bone); }
+  .button { display: inline-block; padding: 0.8rem 1.4rem; border-radius: 0.6rem; background: var(--bone); color: #161514; font: 600 0.9rem/1 var(--mono); text-decoration: none;
+    box-shadow: inset 0 -2px 0 rgba(0,0,0,0.22), 0 0.6rem 1.6rem rgba(0,0,0,0.35); }
+  .button:hover { background: #fff; }
+  .fine { margin-top: 0.9rem; color: var(--ash); font-size: 0.78rem; }
+  .fine code { color: var(--bone); overflow-wrap: anywhere; }
+  summary { cursor: pointer; }
+  footer { margin-top: 4rem; padding: 2rem 0 3.5rem; border-top: 1px solid var(--line); color: var(--ash); font-size: 0.8rem; }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 0.75rem 2rem; justify-content: space-between; }
+  footer nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1.4rem; }
+
+  /* This page */
+  .lead { padding-top: 3.5rem; }
+  .lead h1 { font-size: clamp(2.6rem, 7vw, 4.6rem); line-height: 1; letter-spacing: -0.02em; text-wrap: balance; }
+  .lead p { max-width: 62ch; margin-top: 1.4rem; color: var(--ash); }
+  .lead p + p { margin-top: 0.6rem; }
+  .lead strong { color: var(--bone); font-weight: 400; }
+
+  /* Three steps: what to do on the left, what the Mac shows on the right */
+  .steps { list-style: none; margin: 3.5rem 0 0; padding: 0; counter-reset: step; }
+  .steps > li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 3rem; align-items: center; padding: 2.5rem 0; border-top: 1px solid var(--line); counter-increment: step; }
+  .steps h2 { font-size: 2.3rem; line-height: 1.1; letter-spacing: -0.015em; text-wrap: balance; }
+  .steps h2::before { content: counter(step) ". "; color: var(--ash); }
+  .steps p { margin-top: 0.9rem; color: var(--ash); font-size: 0.85rem; }
+  .steps p strong { color: var(--bone); font-weight: 400; }
+  .steps .button { margin-top: 1.3rem; }
+
+  /* The pictures are drawn, not screenshots: the Mac's own windows on the hero's wallpaper, the button to click ringed */
+  .shot { position: relative; display: grid; place-items: center; min-height: 20rem; padding: 2rem 1.25rem; border-radius: 1.4rem; overflow: hidden; background: linear-gradient(160deg, #2a1230 0%, var(--dusk) 45%, #0b0710 100%); box-shadow: 0 0 0 1px rgba(255,255,255,0.08), 0 2rem 4rem rgba(0,0,0,0.45); font-family: var(--ui); }
+  .shot::before, .shot::after { content: ""; position: absolute; bottom: -30%; border-radius: 999px; filter: blur(34px); opacity: 0.7; }
+  .shot::before { left: 8%; width: 30%; height: 95%; background: linear-gradient(#ffd9a8, var(--ember) 40%, #c2357a); }
+  .shot::after { left: 64%; width: 26%; height: 65%; background: linear-gradient(#ff9a6b, #e8413c 50%, #5b1d6b); }
+  .alert, .prefs { position: relative; z-index: 1; color: #f3f0f5; font-size: 0.82rem; line-height: 1.35; text-align: left; background: rgba(44,40,45,0.9); -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px); box-shadow: 0 0 0 1px rgba(255,255,255,0.14), 0 1.5rem 3rem rgba(0,0,0,0.5); }
+  .alert { width: 16.25rem; max-width: 100%; padding: 1.25rem; border-radius: 1.6rem; }
+  .alert b { display: block; margin: 0.7rem 0 0.35rem; font-weight: 700; }
+  .alert span { display: block; margin-bottom: 1rem; }
+  .alert .help { position: absolute; top: 0.9rem; right: 0.9rem; display: grid; place-items: center; width: 1.5rem; height: 1.5rem; margin: 0; border-radius: 50%; background: rgba(255,255,255,0.13); color: rgba(255,255,255,0.7); }
+  .key { display: block; margin-top: 0.5rem; padding: 0.5rem 0.9rem; border-radius: 999px; background: rgba(255,255,255,0.14); text-align: center; font-weight: 500; white-space: nowrap; }
+  .key.blue { background: #0a84ff; }
+  .key.here { outline: 2px solid var(--ember); outline-offset: 3px; }
+  .prefs { width: 24rem; max-width: 100%; border-radius: 0.85rem; }
+  .prefs-bar { display: flex; align-items: center; gap: 0.45rem; padding: 0.75rem 0.9rem; font-weight: 600; color: rgba(255,255,255,0.6); }
+  .prefs-bar i { width: 0.7rem; height: 0.7rem; border-radius: 50%; background: rgba(255,255,255,0.2); }
+  .prefs-bar b { margin-left: 0.5rem; }
+  .prefs-body { padding: 0 0.9rem 1rem; }
+  .prefs-body > i { display: block; height: 2.4rem; margin-bottom: 0.5rem; border-radius: 0.6rem; background: rgba(255,255,255,0.05); } /* the settings above, scrolled past */
+  .prefs-body > b { display: block; margin: 1rem 0 0.5rem; }
+  .blocked { display: flex; align-items: center; justify-content: space-between; gap: 0.9rem; padding: 0.7rem 0.8rem; border-radius: 0.6rem; background: rgba(255,255,255,0.07); }
+  .blocked .key { flex: none; margin: 0; padding: 0.3rem 0.8rem; }
+
+  .after { padding: 2.5rem 0 0; border-top: 1px solid var(--line); }
+  .after p { max-width: 62ch; color: var(--ash); font-size: 0.85rem; }
+
+  @media (max-width: 46rem) {
+    .lead { padding-top: 2.5rem; }
+    .steps > li { grid-template-columns: 1fr; gap: 1.75rem; }
+    .steps h2 { font-size: 2rem; }
+  }
+  @media (pointer: coarse) { .steps .button { display: none; } } /* the link opens System Settings on a Mac, nothing on a phone */
+</style>
+</head>
+<body>
+
+<header class="wrap top">
+  <a class="brand" href="/"><img src="icon-128.png" alt="" width="64" height="64">Dictate</a>
+  <nav aria-label="Links"><a href="https://github.com/KarimUOB/dictate">GitHub</a></nav>
+</header>
+
+<main class="wrap">
+  <section class="lead">
+    <h1>macOS will warn you once. Here&rsquo;s the way past it.</h1>
+    <p id="got" hidden><strong>Dictate is downloading.</strong> If it isn&rsquo;t, <a href="https://github.com/KarimUOB/dictate/releases/latest/download/Dictate.zip">download it here</a>.</p>
+    <p id="get"><a href="https://github.com/KarimUOB/dictate/releases/latest/download/Dictate.zip">Download Dictate</a> if you haven&rsquo;t yet.</p>
+    <p>Dictate is safe: <a href="https://github.com/KarimUOB/dictate">all of its code is public</a>. You do this once, and updates never ask again.</p>
+  </section>
+
+  <ol class="steps">
+    <li>
+      <div>
+        <h2>Open it, then click Done</h2>
+        <p>Open Dictate.zip in your Downloads folder, drag Dictate into Applications and open it. macOS says it could not verify the app. <strong>Click Done, not Move to Trash.</strong></p>
+      </div>
+      <div class="shot" role="img" aria-label="The macOS warning: &ldquo;Dictate&rdquo; Not Opened. Apple could not verify &ldquo;Dictate&rdquo; is free of malware that may harm your Mac or compromise your privacy. Two buttons: Move to Trash, and Done. Done is the one to click.">
+        <div class="alert">
+          <svg width="56" height="56" viewBox="0 0 64 64"><rect x="6" y="4" width="48" height="52" rx="12" fill="#8a8a8e"/><circle cx="30" cy="30" r="13" fill="none" stroke="#d8d8dc" stroke-width="3"/><path d="M46 36 62 62H30Z" fill="#ffd60a" stroke="#3a3a3c" stroke-linejoin="round"/><rect x="44.800" y="45" width="2.400" height="9" rx="1.200" fill="#1c1c1e"/><circle cx="46" cy="57.700" r="1.500" fill="#1c1c1e"/></svg>
+          <span class="help">?</span>
+          <b>&ldquo;Dictate&rdquo; Not Opened</b>
+          <span>Apple could not verify &ldquo;Dictate&rdquo; is free of malware that may harm your Mac or compromise your privacy.</span>
+          <div class="key blue">Move to Trash</div>
+          <div class="key here">Done</div>
+        </div>
+      </div>
+    </li>
+    <li>
+      <div>
+        <h2>Click Open Anyway</h2>
+        <p>In System Settings, open Privacy &amp; Security and scroll to the bottom. Under Security, your Mac says Dictate was blocked. <strong>Click Open Anyway.</strong></p>
+        <a class="button" href="x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security">Open Privacy &amp; Security</a>
+      </div>
+      <div class="shot" role="img" aria-label="System Settings, Privacy &amp; Security, scrolled to the bottom. Under Security: &ldquo;Dictate&rdquo; was blocked to protect your Mac, with an Open Anyway button. That is the one to click.">
+        <div class="prefs">
+          <div class="prefs-bar"><i></i><i></i><i></i><b>Privacy &amp; Security</b></div>
+          <div class="prefs-body">
+            <i></i><i></i>
+            <b>Security</b>
+            <div class="blocked"><span>&ldquo;Dictate&rdquo; was blocked to protect your Mac.</span><div class="key here">Open Anyway</div></div>
+          </div>
+        </div>
+      </div>
+    </li>
+    <li>
+      <div>
+        <h2>Say yes once more</h2>
+        <p>macOS asks if you are sure. <strong>Click Open Anyway</strong>, then type your Mac&rsquo;s password or use Touch ID. Dictate opens.</p>
+      </div>
+      <div class="shot" role="img" aria-label="A second macOS question: Open &ldquo;Dictate&rdquo;? Apple is not able to verify that it is free from malware. Three buttons: Open Anyway, Move to Trash, and Done. Open Anyway is the one to click.">
+        <div class="alert">
+          <svg width="56" height="56" viewBox="0 0 64 64"><rect x="6" y="4" width="48" height="52" rx="12" fill="#8a8a8e"/><circle cx="30" cy="30" r="13" fill="none" stroke="#d8d8dc" stroke-width="3"/><path d="M46 36 62 62H30Z" fill="#ffd60a" stroke="#3a3a3c" stroke-linejoin="round"/><rect x="44.800" y="45" width="2.400" height="9" rx="1.200" fill="#1c1c1e"/><circle cx="46" cy="57.700" r="1.500" fill="#1c1c1e"/></svg>
+          <span class="help">?</span>
+          <b>Open &ldquo;Dictate&rdquo;?</b>
+          <span>Apple is not able to verify that it is free from malware that could harm your Mac or compromise your privacy. Don&rsquo;t open this unless you are certain it is from a trustworthy source.</span>
+          <div class="key here">Open Anyway</div>
+          <div class="key">Move to Trash</div>
+          <div class="key">Done</div>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <section class="after">
+    <p>Then Dictate shows a short checklist: the microphone, two permissions and your language. The speech model is a one-time download, about 450 MB for English.</p>
+    <details class="fine"><summary>No Open Anyway button?</summary>Remove the download flag in Terminal, then open Dictate again: <code>xattr -dr com.apple.quarantine /Applications/Dictate.app</code></details>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Made by <a href="https://karimarafa.dev">Karim Arafa</a>. This page loads nothing from other sites.</p>
+    <nav aria-label="More">
+      <a href="/">About Dictate</a>
+      <a href="https://github.com/KarimUOB/dictate/issues">Report a problem</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+// The Download buttons on the main page come here with #start: the download begins and the steps are already in view.
+// The mark is removed so that a reload doesn't download again; a visit without it downloads nothing.
+if (location.hash === "#start") {
+  history.replaceState(null, "", location.pathname + location.search);
+  document.getElementById("got").hidden = false;
+  document.getElementById("get").hidden = true;
+  location.href = "https://github.com/KarimUOB/dictate/releases/latest/download/Dictate.zip";
+}
+</script>
+</body>
+</html>
