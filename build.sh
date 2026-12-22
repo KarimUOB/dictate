@@ -83,7 +83,11 @@ cp .build/arm64-apple-macosx/release/Dictate $APP/Contents/MacOS/Dictate
 # Sparkle comes from SwiftPM as a binary framework: copied with its symlinks.
 ditto .build/arm64-apple-macosx/release/Sparkle.framework $APP/Contents/Frameworks/Sparkle.framework
 
-cp Resources/AppIcon.icns LICENSE THIRD-PARTY-NOTICES.md $APP/Contents/Resources/
+# Assets.car holds one thing, the accent colour (the icon's coral), so switches and highlights match the icon
+# unless the user chose their own accent in System Settings. Made from Resources/Assets.xcassets with:
+#   xcrun actool Resources/Assets.xcassets --compile Resources --platform macosx --minimum-deployment-target 26.0 \
+#     --accent-color AccentColor --output-partial-info-plist /dev/null
+cp Resources/AppIcon.icns Resources/Assets.car LICENSE THIRD-PARTY-NOTICES.md $APP/Contents/Resources/
 
 UPDATES=
 if [[ -n $KEY ]]; then
@@ -104,6 +108,7 @@ cat > $APP/Contents/Info.plist <<PLIST
   <key>CFBundleVersion</key><string>$BUILD</string>
   <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>LSUIElement</key><true/>
+  <key>NSAccentColorName</key><string>AccentColor</string>
   <key>NSAppleEventsUsageDescription</key><string>Dictate reads the current browser tab's address so it can press Enter only on sites you chose.</string>
   <key>NSMicrophoneUsageDescription</key><string>Dictate records your voice while the dictation key is active.</string>
 $UPDATES

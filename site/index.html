@@ -212,7 +212,7 @@
     <p>Free dictation for the Mac. Press a key, speak, and your words are typed into whatever app you&rsquo;re in.</p>
     <a class="button" href="https://github.com/KarimUOB/dictate/releases/latest/download/Dictate.zip">Download for Mac</a>
     <p class="needs">Needs macOS 26 on an Apple Silicon Mac. 14 MB.</p>
-    <p class="needs">macOS will warn you the first time. <a href="#install">Here are the steps.</a></p>
+    <p class="needs">macOS will warn you the first time you open it. <a href="#install">Here are the steps.</a></p>
 
     <div class="scene" id="scene" data-state="idle">
       <div class="wall" aria-hidden="true"><div class="beam"></div><div class="beam"></div><div class="beam"></div><div class="beam"></div><div class="beam"></div></div>
@@ -266,14 +266,14 @@
     </div>
     <div>
       <h2>Simple</h2>
-      <p>One key. Speak, and it&rsquo;s typed where your cursor is. English, Arabic and 25 European languages.</p>
+      <p>One key: hold it, speak, let go. English, Arabic and 25 European languages.</p>
     </div>
   </section>
 
   <section class="split" id="different">
     <div>
       <h2>You already pay for an AI. Dictate uses that one.</h2>
-      <p>Other dictation apps charge for their own AI. Dictate tidies your words with the Claude or ChatGPT login you have, your own API key, or a free model on your Mac. Clean-up is optional and off until you set it up; without it your words are typed as you said them.</p>
+      <p>AI clean-up takes out your ums and false starts, so &ldquo;Friday, no wait, Thursday&rdquo; is typed as Thursday. Other dictation apps charge for their AI. Dictate uses your Claude or ChatGPT account, your own API key, or a free model on your Mac. It&rsquo;s optional: leave it off and your words are typed as you said them.</p>
     </div>
     <div>
       <div class="scroll">
@@ -284,12 +284,12 @@
           <tbody>
             <tr><th scope="row">Price</th><td class="ours">Free</td><td>Free tier; Pro $15 a month</td><td>Free tier; Pro $8.49 a month</td></tr>
             <tr><th scope="row">Your voice</th><td class="ours">Stays on your Mac</td><td>Goes to its servers</td><td>Your Mac, or cloud with Pro</td></tr>
-            <tr><th scope="row">The AI that tidies</th><td class="ours">Yours</td><td>Theirs</td><td>Theirs or your own key, with Pro</td></tr>
+            <tr><th scope="row">The clean-up AI</th><td class="ours">Yours</td><td>Theirs</td><td>Theirs or your own key, with Pro</td></tr>
             <tr><th scope="row">The code</th><td class="ours">Open</td><td>Closed</td><td>Closed</td></tr>
           </tbody>
         </table>
       </div>
-      <p class="fine">Prices checked in December 2026. Both of them run on more devices; Dictate needs an Apple Silicon Mac.</p>
+      <p class="fine">Prices checked in December 2026. Both also run on Windows, Linux and phones; Dictate needs an Apple Silicon Mac.</p>
     </div>
   </section>
 
@@ -329,7 +329,7 @@
       typed: "Hi Ashley,\n\nThanks for the notes. I'll send the revised plan tomorrow morning.\n\nBest,\nSam", clean: true,
       note: "Laid out as an email, because you were in Mail." },
     { app: "Notes", said: "my address", typed: "221B Baker Street\nLondon NW1 6XE", clean: false,
-      note: "That was a snippet: a short phrase you choose stands for a longer text." },
+      note: "That was a snippet: you say a short phrase and Dictate types the longer text you saved for it." },
   ];
   const $ = id => document.getElementById(id);
   const scene = $("scene"), heard = $("heard"), typed = $("typed"), app = $("app"), said = $("said"), play = $("play");

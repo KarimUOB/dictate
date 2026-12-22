@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// MARK: - Screenshots (hidden): `Dictate --screenshots <folder> [--history] [--ready] [--ai plan|key|local]`
+// MARK: - Screenshots (hidden): `Dictate --screenshots <folder> [--history] [--ready] [--light] [--ai plan|key|local]`
 // Draws the setup window, each Settings page and the menu panel into PNG files, without showing a window or
 // starting the app (no shortcut, no models). For checking layouts and for the README and website.
 // The History page is only drawn with `--history`: it shows real dictations.
@@ -26,6 +26,7 @@ private final class FrontWindow: NSWindow {
         let dir = URL(fileURLWithPath: (args[i + 1] as NSString).expandingTildeInPath, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         _ = NSApplication.shared
+        if args.contains("--light") { NSApp.appearance = NSAppearance(named: .aqua) } // otherwise the Mac's own setting
         let app = App()
 
         func shoot(_ name: String, _ view: some View, _ size: NSSize?) {
