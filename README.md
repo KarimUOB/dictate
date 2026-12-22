@@ -69,7 +69,7 @@ Everything else stays on your Mac:
 
 1. Download [Dictate.zip](https://github.com/KarimUOB/dictate/releases/latest/download/Dictate.zip) from the [latest release](https://github.com/KarimUOB/dictate/releases/latest), open it, and drag **Dictate** into **Applications**.
 2. Open Dictate. macOS says it can't check the app for malicious software. That is expected: Dictate isn't notarised by Apple, which needs a paid developer account. The code is all here to read, and you can build it yourself (below). Click **Done**.
-3. Open **System Settings → Privacy & Security**, scroll down to **Security**, click **Open Anyway** next to "Dictate was blocked", and confirm with your password or Touch ID.
+3. Open **System Settings → Privacy & Security**, scroll down to **Security**, and click **Open Anyway** next to "Dictate was blocked". macOS asks if you are sure: click **Open Anyway** again (the middle button). Some Macs then ask for your password or Touch ID.
 
 You only do this once. Updates are signed with the same certificate, so macOS keeps trusting Dictate and keeps its permissions.
 
