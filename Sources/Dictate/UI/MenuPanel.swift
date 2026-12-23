@@ -304,7 +304,7 @@ private struct HomeTab: View {
                     app.panel.close(handBack: false)
                     Updater.checkNow()
                 } label: {
-                    Card { CardRow(symbol: "arrow.down.circle", title: "Update to \(v)", detail: "See what's new and install") { chevron } }
+                    Card { CardRow(symbol: "arrow.down.circle", title: "Update to \(v)", detail: updater.installNow == nil ? "See what's new and install" : "Downloaded. Restart Dictate to use it") { chevron } }
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

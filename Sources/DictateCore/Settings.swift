@@ -115,7 +115,7 @@ public struct Settings: Codable, Equatable, Sendable {
     public var sounds = true
     public var pillPosition = PillPosition.auto
     public var launchAtLogin = false
-    public var autoInstallUpdates = false
+    public var autoInstallUpdates = false // on for a fresh install (`starting`), where setup shows the switch
     public var saveHistory = true // the last 100 dictations are kept in history.json
     public var showTips = true // tips in the pill (nudges)
     public var sendBySaying = false // a dictation ending in "send it" or "press enter" is sent with Enter
@@ -237,7 +237,7 @@ public extension Settings {
     static func starting(_ start: SettingsStart, installed: (String) -> Bool = { _ in false }) -> Settings {
         var s = Settings()
         switch start {
-        case .fresh: s.appRules = suggestedRules(installed: installed); s.modelApproved = false
+        case .fresh: s.appRules = suggestedRules(installed: installed); s.modelApproved = false; s.autoInstallUpdates = true
         case .returning: s.onboardingDone = true
         }
         return s

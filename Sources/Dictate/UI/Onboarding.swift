@@ -175,6 +175,7 @@ struct OnboardingView: View {
                         shortcut
                         if usesFn { fnKey }
                     }
+                    if Updater.isConfigured { CardSection("Updates") { updates } }
                     VStack(alignment: .leading, spacing: 8) {
                         SectionHeader("Your first dictation")
                         Card { tryIt }
@@ -344,6 +345,17 @@ struct OnboardingView: View {
             Text("Set System Settings → Keyboard → Press 🌐 key to: Do Nothing")
         } control: {
             if status.fnDoesNothing != true { Button("Open Keyboard Settings") { Pane.open(Pane.keyboard) } }
+        }
+    }
+
+    /// Offered here because few people would look for it in Settings → About.
+    private var updates: some View {
+        let on = store.settings.autoInstallUpdates
+        return Step("arrow.down.circle", "Automatic Updates", on ? .done : .optional) {
+            Text(on ? "New versions install by themselves while you're away from your Mac."
+                 : "Get fixes and new features without doing anything. When off, new versions wait in Dictate's menu.")
+        } control: {
+            Toggle("Automatic updates", isOn: $store.settings.autoInstallUpdates).toggleStyle(.switch).labelsHidden()
         }
     }
 

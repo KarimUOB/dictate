@@ -113,7 +113,7 @@ Short, clean dictations (six words or fewer) are pasted straight away without AI
 
 ## Updates
 
-Dictate checks GitHub once a day. In **Settings → About** choose **Install updates automatically** (downloaded in the background, installed when Dictate quits) or **Just tell me** (a new version shows up in Dictate's menu). **Check for Updates** checks now.
+Dictate checks GitHub once a day. During setup, or later in **Settings → About**, choose **Install updates automatically** (downloaded in the background, installed while you're away from the Mac or when Dictate quits; on by default for new installs) or **Just tell me** (a new version shows up in Dictate's menu). **Check for Updates** checks now.
 
 ## Uninstall
 

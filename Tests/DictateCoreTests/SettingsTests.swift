@@ -176,6 +176,7 @@ import Testing
         #expect(start == .fresh)
         var want = Settings.defaults
         want.modelApproved = false // the speech model waits for the Download button
+        want.autoInstallUpdates = true // setup shows the switch, on
         #expect(Settings.starting(start) == want)
     }
 
@@ -185,6 +186,7 @@ import Testing
             + #"{"trigger":{"mouse":{"button":3}},"action":"dictate","mode":"both"}],"onboardingDone":true}"#)
         #expect(old.shortcuts.count == 2)
         #expect(old.modelApproved) // an existing file never waits for a download button
+        #expect(!old.autoInstallUpdates) // and keeps "Just tell me" unless the person chose otherwise
     }
 
     @Test func settingATriggerReplacesTheOneAlreadyOnIt() {

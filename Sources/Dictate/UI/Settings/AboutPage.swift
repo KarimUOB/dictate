@@ -32,7 +32,7 @@ struct AboutPage: View {
                 if Updater.isConfigured {
                     CardRow(symbol: "arrow.down.circle", title: "New versions",
                             detail: store.settings.autoInstallUpdates
-                                ? "Dictate checks once a day, downloads new versions in the background and installs them when it quits."
+                                ? "Dictate checks once a day, downloads new versions in the background and installs them while you're away from your Mac, or when it quits."
                                 : "Dictate checks once a day and shows new versions in its menu.") {
                         Picker("New versions", selection: $store.settings.autoInstallUpdates) {
                             Text("Install updates automatically").tag(true)

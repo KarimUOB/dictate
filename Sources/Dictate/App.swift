@@ -212,7 +212,12 @@ struct Job {
         if !firstLaunch || (AXIsProcessTrusted() && CGPreflightListenEventAccess()) { installTap() }
         installTapWhenPermitted()
         Watchdog.start { [weak self] in self?.tapPermissionLost() }
-        Updater.start() // a no-op in builds without the update feed
+        Updater.start(dictating: { [weak self] in
+            self.map { !$0.jobs.isEmpty || !$0.waiting.isEmpty } ?? false
+        }, windowOpen: { [weak self] in
+            guard let self else { return false }
+            return self.panel.isShown || [self.settingsWindow, self.onboardingWindow, self.addWordWindow].contains { $0?.isVisible == true }
+        }) // a no-op in builds without the update feed
         Diagnostics.launched(offerReport: { [weak self] url in
             self?.say("Dictate crashed last time · click to report it", seconds: 15) { log("crash report opened"); NSWorkspace.shared.open(url) }
         }, froze: { [weak self] in
@@ -222,7 +227,9 @@ struct Job {
         })
         if let version = Updater.justUpdated(firstLaunch: firstLaunch) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in // once the menu bar has settled
-                self?.say("Dictate was updated to \(version)", seconds: 12, button: "What's new") { NSWorkspace.shared.open(Updater.notesURL) }
+                Updater.whenSomeoneIsHere {
+                    self?.say("Dictate was updated to \(version)", seconds: 12, button: "What's new") { NSWorkspace.shared.open(Updater.notesURL) }
+                }
             }
         }
         // Also when a permission is still missing: macOS quits the app after Input Monitoring is granted.
