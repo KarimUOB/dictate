@@ -95,11 +95,8 @@ struct TranscriptionPage: View {
                     }
                 }
             }
-            CardSection("Testing") {
-                ToggleRow(symbol: "record.circle", title: "Keep recordings for testing",
-                          detail: "Saves each recording in Application Support/Dictate/recordings, for comparing engines.",
-                          isOn: $store.settings.keepRecordingsForAB)
-                if kept.count > 0 {
+            if kept.count > 0 { // saved while versions up to 0.9.7 had a switch for it
+                CardSection("Old Recordings") {
                     CardRow(symbol: "waveform.circle", title: "Kept recordings",
                             detail: "\(kept.count) recording\(kept.count == 1 ? "" : "s"), "
                                 + ByteCountFormatter.string(fromByteCount: kept.bytes, countStyle: .file)) {
@@ -109,7 +106,6 @@ struct TranscriptionPage: View {
             }
         }
         .onAppear(perform: readDisk)
-        .onChange(of: store.settings.keepRecordingsForAB) { readDisk() }
         .onChange(of: setup.parakeet) { readDisk() }
         .onChange(of: setup.cohere) { readDisk() }
     }

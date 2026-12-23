@@ -58,9 +58,26 @@ import Testing
         ("Scratch that. @karim hi", "@karim hi"),
         ("احذف السابق. مرحبا", "مرحبا"),
         ("أمسح", ""),
+        ("Scratch that, see you Tuesday.", "see you Tuesday."),
+        ("Delete everything. See you Tuesday.", "See you Tuesday."),
+        ("Um, delete everything.", ""),
+        ("Clear everything. Hi", "Hi"),
+        ("احذف الكل. مرحبا", "مرحبا"),
+        ("امسح كل شيء", ""),
     ])
     func scratchStartsASentenceOfItsOwn(transcript: String, expected: String) {
-        #expect(SendCommand.stripScratch(transcript) == expected)
+        #expect(SendCommand.stripScratch(transcript)?.rest == expected)
+    }
+
+    @Test(arguments: [
+        ("Scratch that. Hi", SendCommand.Scratch.everything),
+        ("Delete everything. Hi", .everything),
+        ("امسح", .everything),
+        ("Delete previous. Hi", .last),
+        ("احذف السابق. مرحبا", .last),
+    ])
+    func scratchTakesBackEverythingUnlessItSaysPrevious(transcript: String, expected: SendCommand.Scratch) {
+        #expect(SendCommand.stripScratch(transcript)?.scratch == expected)
     }
 
     @Test(arguments: [
@@ -74,8 +91,11 @@ import Testing
         "",
         "امسح السابقة",
         "احذف، ثم",
+        "Delete everything in the build folder.",
+        "Delete everything, including the tests.",
+        "Delete everything after the first line.",
     ])
     func scratchLeavesEverythingElse(transcript: String) {
-        #expect(SendCommand.stripScratch(transcript) == nil)
+        #expect(SendCommand.stripScratch(transcript)?.rest == nil)
     }
 }

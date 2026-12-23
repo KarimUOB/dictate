@@ -1,12 +1,18 @@
 import Foundation
 
 // MARK: - SendCommand: a dictation that ends by saying "send it" is sent, and the words aren't pasted;
-// one that starts with "scratch that" replaces the one before it
+// one that starts with "scratch that" replaces what is before the cursor
 
 
 public enum SendCommand {
     private static let phrases = ["send it", "press enter", "hit enter", "ارسل", "ارسلها", "ارسله"]
-    private static let scratchPhrases = ["scratch that", "delete previous", "امسح السابق", "احذف السابق", "امسح", "احذف"] // longest first
+    /// What a spoken "scratch that" takes back: the text before the cursor, or only the last dictation.
+    public enum Scratch: Sendable { case everything, last }
+    private static let scratchPhrases: [(String, Scratch)] = [ // a phrase that starts another comes after it
+        ("scratch that", .everything), ("delete everything", .everything), ("clear everything", .everything),
+        ("delete previous", .last), ("امسح السابق", .last), ("احذف السابق", .last),
+        ("امسح الكل", .everything), ("احذف الكل", .everything), ("امسح كل شيء", .everything), ("احذف كل شيء", .everything),
+        ("امسح", .everything), ("احذف", .everything)]
 
     /// Lower case, and for Arabic the hamza forms folded to alef and the vowel marks dropped, so "أَرسل" is "ارسل".
     private static func fold(_ c: Character) -> Character {
@@ -49,19 +55,21 @@ public enum SendCommand {
         return nil
     }
 
-    /// What follows a spoken "scratch that" / "delete previous" that starts `transcript` (may be ""), or nil when
-    /// it doesn't. As with `strip`, the phrase must be its own sentence: "Delete that file" is just words.
-    public static func stripScratch(_ transcript: String) -> String? {
+    /// What a spoken "scratch that" / "delete everything" / "delete previous" that starts `transcript` takes back, and
+    /// what follows it (may be ""), or nil when it doesn't start with one. As with `strip`, the phrase must be its own
+    /// sentence: "Delete everything in that folder" is just words. Only "scratch that" may end in a comma: nobody
+    /// means anything else by it, but "Delete everything, including the tests" is an instruction.
+    public static func stripScratch(_ transcript: String) -> (scratch: Scratch, rest: String)? {
         var t = Substring(transcript).drop { $0.isWhitespace }
         let word = t.prefix { $0.isLetter }.lowercased() // a lead-in: "Um, scratch that." "No, scratch that."
         let after = t.dropFirst(word.count)
         if hesitations.contains(word) { t = after.drop { $0.isWhitespace || $0 == "," || $0 == "." } }
         else if ["no", "ok", "okay"].contains(word), after.first == "," { t = after.dropFirst().drop { $0.isWhitespace } }
-        for phrase in scratchPhrases where String(t.prefix(phrase.count).map(fold)) == phrase {
+        for (phrase, scratch) in scratchPhrases where String(t.prefix(phrase.count).map(fold)) == phrase {
             let tail = t.dropFirst(phrase.count).drop { $0.isWhitespace && !$0.isNewline }
-            guard let first = tail.first else { return "" }
-            guard first.isNewline || ".!?؟".contains(first) else { continue }
-            return String(tail.drop { $0.isWhitespace || ".!?؟,".contains($0) }) // "-5 degrees" keeps its sign
+            guard let first = tail.first else { return (scratch, "") }
+            guard first.isNewline || ".!?؟".contains(first) || (first == "," && phrase == "scratch that") else { continue }
+            return (scratch, String(tail.drop { $0.isWhitespace || ".!?؟,".contains($0) })) // "-5 degrees" keeps its sign
         }
         return nil
     }

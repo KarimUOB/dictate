@@ -19,7 +19,7 @@ Most dictation apps are cloud services with a monthly fee, and many run a whole 
 - **Dictate anywhere.** Tap the shortcut to start and again to finish, or hold it while you speak. The text is pasted where your cursor is. Esc cancels. Holding the shortcut and it's turning into a long one? Press Space to lock the recording on, then press the shortcut to finish.
 - **Styles per app.** Standard, Casual, Formal, Email or Code. Set one per app in Settings → Apps: Mail can get a ready-to-send email layout while your terminal gets commands left exactly as spoken. On a new install, Mail and Outlook start on Email, and Slack and Teams on Formal. With Arabic added, an app can also be set to always dictate in Arabic or always in English.
 - **Dictionary and snippets.** Teach it names and terms it gets wrong, and give long texts a short spoken trigger. A snippet can fill in `{date}`, `{time}` or `{clipboard}`. Fix a misheard name by hand right after a paste and Dictate offers to add it to the dictionary.
-- **Send by saying it.** Optional: end a dictation with "send it" or "press enter" and Dictate presses Enter after pasting. Start one with "scratch that" or "delete previous" and it replaces the dictation before it (when ⌘Z could still take that one back). Both commands work in English and Arabic, and each is off until you turn it on in General.
+- **Send by saying it.** Optional: end a dictation with "send it" or "press enter" and Dictate presses Enter after pasting. Start one with "scratch that" or "delete everything" and it replaces all the text before the cursor (in a terminal, the current line; in an app whose text Dictate can't read, only the last dictation). "Delete previous" replaces only the last dictation. Both commands work in English and Arabic, and each is off until you turn it on in General.
 - **Edit and translate by voice.** Select text and say what to change, or dictate in one language and paste in another (both need AI cleanup set up).
 - **History.** Your last 100 dictations, to copy, paste again or re-clean. Double-click the menu-bar icon to copy the latest one. You can turn history off.
 - **Works offline.** Speech is always on your Mac. With no internet, cleanup is skipped and what you said is pasted straight away.
@@ -55,7 +55,7 @@ With cleanup off, no text leaves your Mac unless you run one of those actions.
 
 Everything else stays on your Mac:
 
-- **Audio** is transcribed on this Mac and then discarded. It's only kept if you turn on Settings → Transcription → Keep recordings for testing.
+- **Audio** is transcribed on this Mac and then discarded.
 - **History** (your last 100 dictations, and the result of each Edit selection), settings, dictionary and snippets are plain files in `~/Library/Application Support/Dictate/`. Settings → History has a switch to stop saving dictations, and Settings → About → **Delete all Dictate data** removes everything, saved API keys included.
 - **Spacing and capitals:** to know whether a dictation needs a space in front of it, or continues a sentence and should start in lower case, Dictate reads the few characters before your cursor, never in a password field. It isn't stored or sent.
 - **The typing fallback** (on by default): after a paste, Dictate compares the focused field's text before and after on this Mac, to see whether the app took the paste and type it instead if not. It never does this in a password field, and nothing is stored or sent.
@@ -193,7 +193,7 @@ The first published release must already have the key: copies built without it n
 ### Each release
 
 1. Commit and push. The build number (what Sparkle compares) is the commit count, so each release must come from a later commit than the last: `build.sh` refuses a build number that isn't higher than the newest one in `releases/appcast.xml`, and refuses to run with uncommitted or untracked files.
-2. Optional: write release notes in `releases/Dictate.md`. They appear in the update window. Rewrite or delete the file before the next release.
+2. Write what changed in `releases/Dictate.md`. It appears in the update window, on the GitHub release and behind "What's new" in the app. The script refuses to release without it, or with an earlier release's notes.
 3. Build:
 
    ```sh

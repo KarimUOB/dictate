@@ -65,7 +65,7 @@ struct Job {
     var notice: String? // shown in the pill after its paste (clean-up failed: pasted as spoken)
     var locked = false // a held recording locked on with Space: releasing the shortcut no longer stops it
     var unattended = false // stopped by the silence watch: goes to History only, nobody is there to paste into
-    var replacesLast = false // started with "scratch that": the paste takes the previous dictation back first
+    var scratch: SendCommand.Scratch? // started with "scratch that": what is taken back before the paste
     var hints: Set<Nudge> = [] // nudges this dictation qualifies for, shown after its paste (see `nudgeAfterPaste`)
 }
 
@@ -210,17 +210,20 @@ struct Job {
             .receive(on: RunLoop.main).sink { [weak self] _ in self?.switchArabic() }
         // First launch: no tap attempt before both permissions are given (the timer below installs it then).
         if !firstLaunch || (AXIsProcessTrusted() && CGPreflightListenEventAccess()) { installTap() }
-        // Keep retrying until Accessibility is granted, so no restart is needed.
-        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] t in
-            MainActor.assumeIsolated { // scheduled on the main run loop
-                guard let self else { t.invalidate(); return }
-                if self.tap != nil { t.invalidate(); return }
-                if AXIsProcessTrusted() && CGPreflightListenEventAccess() { self.installTap() }
-            }
-        }
+        installTapWhenPermitted()
+        Watchdog.start { [weak self] in self?.tapPermissionLost() }
         Updater.start() // a no-op in builds without the update feed
-        Diagnostics.launched { [weak self] url in
+        Diagnostics.launched(offerReport: { [weak self] url in
             self?.say("Dictate crashed last time · click to report it", seconds: 15) { log("crash report opened"); NSWorkspace.shared.open(url) }
+        }, froze: { [weak self] in
+            self?.say("Dictate froze and had to restart · click for the report", seconds: 15) {
+                NSWorkspace.shared.activateFileViewerSelecting([Watchdog.reportURL])
+            }
+        })
+        if let version = Updater.justUpdated(firstLaunch: firstLaunch) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in // once the menu bar has settled
+                self?.say("Dictate was updated to \(version)", seconds: 12, button: "What's new") { NSWorkspace.shared.open(Updater.notesURL) }
+            }
         }
         // Also when a permission is still missing: macOS quits the app after Input Monitoring is granted.
         let missing = !AXIsProcessTrusted() || !CGPreflightListenEventAccess()
@@ -280,30 +283,41 @@ struct Job {
             say(downloadNotice(for: .arabic) ?? "Arabic isn't ready yet")
             return
         }
-        do {
-            let session = try recorder.start(micUID: s.micDeviceUID)
-            silence = SilenceWatch(now: ProcessInfo.processInfo.systemUptime, limit: TimeInterval(s.stopAfterSilenceMinutes * 60))
-            let dictation = kind == .dictate
-            if dictation && s.cleanupEnabled { cleaners[s.provider]?.prewarm() } // no-op if one is waiting already
-            var target = captureTarget()
-            if !dictation { target.autoSend = false } // edit and translate never press Enter
-            var job = Job(id: UUID(), target: target, kind: kind, arabic: arabic, heldBy: heldBy)
-            if dictation && !arabic { job.live = startLiveWords(job.id, session: session) }
-            pasteQueue.enqueue(job.id)
-            jobs.append(job)
-            if dictation {
-                checkTab(of: job)
-                if s.cleanupEnabled && s.useContext { readContext(of: job) }
-            }
-            let sound = Sounds.play("Tink")
-            if s.muteWhileRecording { AudioMute.muteIfNeeded(after: sound) } // after the sound is heard
-            retryModelIfStale()
-        } catch {
-            log("record start failed: \(errorKind(error))")
-            AudioMute.restore()
-            Sounds.beep()
-            if micDenied { sayMicDenied() } else { say("Couldn't start recording") }
+        let id = UUID(), dictation = kind == .dictate
+        // The dictation exists from here on, so a quick release or Esc finds it; the start sound says the microphone is on.
+        let session = recorder.start(micUID: s.micDeviceUID) { [weak self] error in self?.micOpened(id, error) }
+        silence = SilenceWatch(now: ProcessInfo.processInfo.systemUptime, limit: TimeInterval(s.stopAfterSilenceMinutes * 60))
+        if dictation && s.cleanupEnabled { cleaners[s.provider]?.prewarm() } // no-op if one is waiting already
+        var target = captureTarget()
+        if !dictation { target.autoSend = false } // edit and translate never press Enter
+        var job = Job(id: id, target: target, kind: kind, arabic: arabic, heldBy: heldBy)
+        if dictation && !arabic { job.live = startLiveWords(id, session: session) }
+        pasteQueue.enqueue(id)
+        jobs.append(job)
+        if dictation {
+            checkTab(of: job)
+            if s.cleanupEnabled && s.useContext { readContext(of: job) }
         }
+        retryModelIfStale()
+    }
+
+    /// The microphone answered `startRecording`, or failed to. The dictation may be over already.
+    private func micOpened(_ id: UUID, _ error: Error?) {
+        let i = jobIndex(id), recording = i.map { jobs[$0].stage == .recording } ?? false
+        guard let error else {
+            guard recording else { return }
+            let sound = Sounds.play("Tink")
+            if Store.shared.settings.muteWhileRecording { AudioMute.muteIfNeeded(after: sound) } // after the sound is heard
+            return
+        }
+        log("record start failed: \(errorKind(error))")
+        if recording {
+            _ = recorder.stop()
+            settle(id, nil)
+        }
+        guard !isRecording else { return } // a newer dictation is on: its own answer counts
+        Sounds.beep()
+        if micDenied { sayMicDenied() } else { say("The microphone didn't start. Try again", seconds: 5) }
     }
 
     /// Live words for a dictation Parakeet will transcribe (the chosen engine, and ready), or nil. Without
@@ -404,7 +418,7 @@ struct Job {
             return
         }
         let s = Store.shared.settings
-        if s.keepRecordingsForAB { saveRecordingForAB(samples, arabic: job.arabic) } // as recorded, not boosted
+        if UserDefaults.standard.bool(forKey: "keepRecordings") { saveRecordingForAB(samples, arabic: job.arabic) } // as recorded, not boosted
         let audio = s.boostQuietSpeech ? AudioMath.normalize(samples) : samples
         let (engine, transcriber) = pickEngine(arabic: job.arabic)
         if boostRetry { refreshBoosting() }
@@ -456,10 +470,10 @@ struct Job {
             jobs[i].target.autoSendFromURL = false // asked for: no tab check
             raw = rest
         }
-        // Starting with "scratch that": the dictation before it is taken back, then what follows pastes in its place.
-        if jobs[i].kind == .dictate, Store.shared.settings.scratchBySaying, let rest = SendCommand.stripScratch(raw) {
+        // Starting with "scratch that": what is before the cursor is taken back, then what follows pastes in its place.
+        if jobs[i].kind == .dictate, Store.shared.settings.scratchBySaying, let (scratch, rest) = SendCommand.stripScratch(raw) {
             log("scratch command")
-            jobs[i].replacesLast = true
+            jobs[i].scratch = scratch
             raw = rest
         }
         jobs[i].spoken = raw
@@ -498,6 +512,7 @@ struct Job {
         guard s.cleanupEnabled, !jobs[i].skipCleanup, s.providerProblem == nil else {
             settle(id, expanded(raw)); return
         }
+        raw = Fillers.strip(raw) // from here on, whatever pastes: cleaned, or as spoken when the AI fails
         if s.skipCleanupOffline && !online { log("offline, cleanup skipped"); settle(id, expanded(raw)); return }
         if s.skipShortDictations && CleanupPolicy.shouldSkip(raw, style: jobs[i].target.style) {
             settle(id, expanded(CleanupPolicy.quickFormat(raw))); return
@@ -506,9 +521,11 @@ struct Job {
         let started = Date()
         do {
             let context = s.useContext ? jobs[i].context : nil // nil if its read hasn't landed: no waiting
-            let cleaned = try await runAI(s.provider, system: cleanupPrompt(),
-                                          message: userMessage(CleanupInput(transcript: raw, style: jobs[i].target.style, context: context)),
-                                          jobID: id)
+            let answer = try await runAI(s.provider, system: cleanupPrompt(),
+                                         message: userMessage(CleanupInput(transcript: raw, style: jobs[i].target.style, context: context)),
+                                         jobID: id)
+            let cleaned = Fillers.withoutCommentary(answer, raw: raw) ?? raw
+            if cleaned != answer { log("cleanup: the AI's own comment left out") }
             log(String(format: "cleanup (%@) %.2fs, %d -> %d chars", s.provider.rawValue,
                        Date().timeIntervalSince(started), raw.count, cleaned.count))
             settle(id, expanded(cleaned)) // ignored if a skip got there first
@@ -579,12 +596,8 @@ struct Job {
                 await previous?.value
                 if text.isEmpty { // only "send it" and/or "scratch that" was said: nothing to add, paste or nudge about
                     guard !job.unattended else { return }
-                    if job.replacesLast {
-                        if let why = self.cannotUndoLast() { Sounds.beep(); self.say(why) } else {
-                            self.pressUndo()
-                            log("scratch: last dictation removed")
-                            try? await Task.sleep(for: .milliseconds(200)) // the app applies the undo before Return
-                        }
+                    if let scratch = job.scratch, let why = await self.takeBack(scratch, in: job.target, replacing: false) {
+                        Sounds.beep(); self.say(why)
                     }
                     if await self.pressEnterAfterPaste(job.target) { // only into the app that was dictated into
                         log("press enter")
@@ -602,14 +615,8 @@ struct Job {
                     return
                 }
                 var notice = job.notice
-                if job.replacesLast {
-                    if let why = self.cannotUndoLast() {
-                        notice = "Couldn't replace the last one: \(why)" // the new text still pastes
-                    } else {
-                        self.pressUndo()
-                        log("scratch: last dictation removed")
-                        try? await Task.sleep(for: .milliseconds(200)) // the app applies the undo before spacing is read and the text lands
-                    }
+                if let scratch = job.scratch, let why = await self.takeBack(scratch, in: job.target, replacing: true) {
+                    notice = "Couldn't replace the last one: \(why)" // the new text still pastes
                 }
                 let spacing: Bool = { if case .edit = job.kind { return false }; return true }()
                 let pasted = await self.paste(text, into: job.target, spacing: spacing)
@@ -734,6 +741,47 @@ struct Job {
         lastPaste = nil
     }
 
+    /// A spoken "scratch that", before its paste (`replacing`) or on its own. `.everything` is all the text before the
+    /// cursor: ⌃U in a terminal, elsewhere it is selected, and the paste (or Delete) replaces the selection, so one ⌘Z
+    /// brings it back. Where the text can't be read, and for `.last`, ⌘Z takes back the last dictation. The reason
+    /// when nothing could be taken back.
+    private func takeBack(_ scratch: SendCommand.Scratch, in t: Target, replacing: Bool) async -> String? {
+        if scratch == .everything {
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == t.pid else { return "Go back to the app you dictated into" }
+            if terminals.contains(t.bundleID), let u = KeyLayout.keyCode(for: "u") {
+                Paster.key(u, flags: .maskControl)
+                lastPaste = nil
+                log("scratch: terminal line cleared")
+                try? await Task.sleep(for: .milliseconds(200)) // the app applies it before the text or Return lands
+                return nil
+            }
+            if await selectToStart(t.pid) {
+                if !replacing { Paster.key(51); try? await Task.sleep(for: .milliseconds(200)) } // Delete
+                lastPaste = nil
+                log("scratch: text before the cursor removed")
+                return nil
+            }
+        }
+        if let why = cannotUndoLast() { return why }
+        pressUndo()
+        log("scratch: last dictation removed")
+        try? await Task.sleep(for: .milliseconds(200)) // the app applies the undo before spacing is read and the text lands
+        return nil
+    }
+
+    /// Selects from the cursor to the start of the text with ⇧⌘↑. False when nothing before the cursor could be read
+    /// or the selection didn't grow. Only in an editable field: in a list the keys would select its rows.
+    private func selectToStart(_ pid: pid_t) async -> Bool {
+        let electron = Store.shared.settings.useContext
+        guard let before = await AXContext.editableSelection(pid: pid, electron: electron), before.location > 0 else { return false }
+        Paster.key(126, flags: [.maskCommand, .maskShift])
+        for _ in 0..<10 {
+            try? await Task.sleep(for: .milliseconds(50))
+            if let now = await AXContext.editableSelection(pid: pid, electron: electron), now.length > before.length { return true }
+        }
+        return false
+    }
+
     /// Takes back the newest dictation with ⌘Z when `cannotUndoLast` allows. Otherwise a beep and the reason.
     func undoLast() {
         if let why = cannotUndoLast() { Sounds.beep(); say(why); return }
@@ -762,9 +810,10 @@ struct Job {
     /// it like Paste again. False when the cleanup failed (logged, kind only).
     func reclean(_ raw: String) async -> Bool {
         let s = Store.shared.settings, p = s.provider, started = Date()
-        let message = userMessage(CleanupInput(transcript: raw, style: .standard, context: nil))
+        let message = userMessage(CleanupInput(transcript: Fillers.strip(raw), style: .standard, context: nil))
         do {
-            let cleaned = try await runAI(p, system: cleanupPrompt(), message: message)
+            let answer = try await runAI(p, system: cleanupPrompt(), message: message)
+            let cleaned = Fillers.withoutCommentary(answer, raw: raw) ?? Fillers.strip(raw)
             log(String(format: "reclean (%@) %.2fs, %d -> %d chars", p.rawValue, Date().timeIntervalSince(started), raw.count, cleaned.count))
             let hook = s.scriptHookPath ?? ""
             let text = hook.isEmpty ? expanded(cleaned) : await ScriptHook.run(hook, expanded(cleaned))

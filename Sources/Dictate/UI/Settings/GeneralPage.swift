@@ -55,8 +55,8 @@ struct GeneralPage: View {
                 ToggleRow(symbol: "paperplane.circle", title: "Say “send it” to send",
                           detail: "End a dictation with “send it” or “press enter”, after a pause, and Dictate presses Enter after pasting.",
                           isOn: $store.settings.sendBySaying)
-                ToggleRow(symbol: "arrow.uturn.backward.circle", title: "Say “scratch that” to replace",
-                          detail: "Start a dictation with “scratch that” or “delete previous” and it replaces the one before it.",
+                ToggleRow(symbol: "arrow.uturn.backward.circle", title: "Say “scratch that” to start over",
+                          detail: "Start a dictation with “scratch that” or “delete everything” to replace all the text before the cursor, or “delete previous” to replace only the last dictation.",
                           isOn: $store.settings.scratchBySaying)
                 CardRow(symbol: "hand.tap", title: "Tap while processing") {
                     Picker("Tap while processing", selection: $store.settings.tapWhileProcessing) {

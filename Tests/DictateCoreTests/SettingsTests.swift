@@ -134,7 +134,6 @@ import Testing
         s.pillPosition = .bottom
         s.launchAtLogin = true
         s.autoInstallUpdates = true
-        s.keepRecordingsForAB = true
         s.saveHistory = false
         s.stopAfterSilenceMinutes = 10
         s.showTips = false
@@ -242,11 +241,11 @@ import Testing
         var s = Settings.defaults
         s.scriptHookPath = "/tmp/hook.sh"
         s.provider = .api; s.apiService = .custom; s.apiBaseURL = "http://192.168.1.20:8080/v1"
-        s.cleanupEnabled = true; s.keepRecordingsForAB = true
+        s.cleanupEnabled = true
         s.appRules = [AppRule(bundleID: "a.b", name: "Terminal", autoSend: true, style: .code)]
         s.autoSendURLs = ["localhost:8080"]
         let w = s.importWarnings(current: Settings.defaults)
-        #expect(w.count == 5)
+        #expect(w.count == 4)
         #expect(w.contains { $0.contains("/tmp/hook.sh") } && w.contains { $0.contains("192.168.1.20") })
         #expect(w.contains { $0.contains("Terminal") && $0.contains("localhost:8080") })
     }

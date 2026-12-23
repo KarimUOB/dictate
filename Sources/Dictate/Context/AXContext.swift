@@ -28,6 +28,20 @@ enum AXContext {
         await onQueue { textBeforeNow(pid, electron) }
     }
 
+    /// The selection (or the cursor, with length 0) in the focused element, only when that is an editable text field
+    /// that isn't a password field. nil otherwise, or when it can't be read.
+    static func editableSelection(pid: pid_t, electron: Bool) async -> NSRange? {
+        await onQueue {
+            guard let e = focusedElement(pid, electron: electron), let field = kind(e),
+                  ContextSanitizer.mayRead(role: field.role, subrole: field.subrole) else { return nil }
+            var ref: CFTypeRef?
+            guard [kAXTextAreaRole, kAXTextFieldRole, kAXComboBoxRole].contains(field.role)
+                || (AXUIElementCopyAttributeValue(e, "AXEditableAncestor" as CFString, &ref) == .success && ref != nil) // rich text on a web page
+            else { return nil }
+            return selectedRange(e)
+        }
+    }
+
     private static func textBeforeNow(_ pid: pid_t, _ electron: Bool) -> String? {
         guard let e = focusedElement(pid, electron: electron), let field = kind(e),
               ContextSanitizer.mayRead(role: field.role, subrole: field.subrole),

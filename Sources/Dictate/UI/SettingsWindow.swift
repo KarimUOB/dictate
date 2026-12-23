@@ -32,7 +32,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: return "sounds pill notch microphone mic mute boost quiet tap login startup paste typing"
         case .shortcuts: return "fn key hotkey keyboard record tap hold edit translate paste last arabic"
         case .permissions: return "microphone mic accessibility input monitoring fn key globe privacy security system settings"
-        case .transcription: return "parakeet apple cohere engine model download delete disk space boosting dictionary arabic recordings testing"
+        case .transcription: return "parakeet apple cohere engine model download delete disk space boosting dictionary arabic"
         case .cleanup: return "claude codex chatgpt ai provider model effort skip short context translate script hook"
         case .vocabulary: return "dictionary words aliases spelling snippet snippets trigger"
         case .apps: return "auto-send enter style web addresses url browser safari chrome"

@@ -16,7 +16,8 @@ extension App {
                                         callback: { _, type, event, ctx in
             let app = Unmanaged<App>.fromOpaque(ctx!).takeUnretainedValue()
             if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-                if let t = app.tap { CGEvent.tapEnable(tap: t, enable: true) }
+                // Never back on without the permission: that freezes input in every app. `Watchdog` takes it out.
+                if let t = app.tap, Watchdog.permitted { CGEvent.tapEnable(tap: t, enable: true) }
                 return Unmanaged.passUnretained(event)
             }
             return app.handle(type, event) ? nil : Unmanaged.passUnretained(event)
@@ -28,7 +29,30 @@ extension App {
         let src = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, t, 0)
         CFRunLoopAddSource(CFRunLoopGetMain(), src, .commonModes)
         CGEvent.tapEnable(tap: t, enable: true)
+        Watchdog.guardTap(t)
         log("event tap installed")
+    }
+
+    /// Tries every 2 s until both permissions are given and the tap is in, so no restart is needed.
+    func installTapWhenPermitted() {
+        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] t in
+            MainActor.assumeIsolated { // scheduled on the main run loop
+                guard let self else { t.invalidate(); return }
+                if self.tap == nil, Watchdog.permitted { self.installTap() }
+                if self.tap != nil { t.invalidate() }
+            }
+        }
+    }
+
+    /// The watchdog took the tap out: Accessibility or Input Monitoring was turned off while Dictate ran.
+    func tapPermissionLost() {
+        tap = nil
+        forgetPresses()
+        if isRecording { cancelShown() } // no shortcut could stop it now
+        say("Shortcuts are off: Dictate needs Accessibility and Input Monitoring", seconds: 10, button: "Open Settings") { [weak self] in
+            self?.openSettings(page: .permissions)
+        }
+        installTapWhenPermitted()
     }
 
     /// Matches the event against the shortcuts in the settings. Returns true to swallow it.

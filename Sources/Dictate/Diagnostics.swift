@@ -11,14 +11,16 @@ import DictateCore
     private static var usageTimer: Timer?
 
     /// At launch: the version, how the last run ended, and the start of the usage watch. After a crash,
-    /// `offer` gets the pre-filled GitHub issue to offer.
-    static func launched(offerReport offer: @escaping @MainActor (URL) -> Void) {
+    /// `offer` gets the pre-filled GitHub issue to offer; `froze` is called after a freeze the watchdog ended.
+    static func launched(offerReport offer: @escaping @MainActor (URL) -> Void, froze: @escaping @MainActor () -> Void) {
         let info = Bundle.main.infoDictionary
         if let since = (try? FileManager.default.attributesOfItem(atPath: marker.path))?[.modificationDate] as? Date {
             // macOS writes the crash report a few seconds after the crash: look later, or a quick relaunch misses it.
             DispatchQueue.main.asyncAfter(deadline: .now() + 15) {
                 MainActor.assumeIsolated {
+                    let freeze = (try? FileManager.default.attributesOfItem(atPath: Watchdog.reportURL.path))?[.modificationDate] as? Date
                     guard let r = crashReport(after: since) else {
+                        if let freeze, freeze > since { log("the last run froze: see last-freeze.txt"); froze(); return }
                         log("the last run didn't quit by itself: no crash report (force quit, power loss or a kill)")
                         return
                     }

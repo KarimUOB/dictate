@@ -49,6 +49,14 @@ if [[ -n $RELEASE ]]; then
   if [[ -n $(git status --porcelain) ]]; then
     echo "release: commit (or remove) your changes and untracked files first: the build number is the commit count" >&2; exit 1
   fi
+  # Every release says what is in it: the notes show in the update window, on the GitHub release and in What's new.
+  NOTES=$(grep -m1 '[^[:space:]]' releases/Dictate.md 2>/dev/null || true)
+  if [[ -z $NOTES ]]; then
+    echo "release: write what's new in releases/Dictate.md first (one \"- **Title.** What changed.\" line per change)." >&2; exit 1
+  fi
+  if [[ -f releases/appcast.xml ]] && ! grep -qF "<sparkle:shortVersionString>$RELEASE<" releases/appcast.xml && grep -qF -- "$NOTES" releases/appcast.xml; then
+    echo "release: releases/Dictate.md still has an earlier release's notes. Rewrite it for $RELEASE." >&2; exit 1
+  fi
   if [[ -n $NO_INSTALL ]]; then echo "(a release never installs; NO_INSTALL isn't needed)"; fi
 fi
 
@@ -162,7 +170,7 @@ fi
 echo "built releases/Dictate.zip and releases/appcast.xml: Dictate $RELEASE (build $BUILD)"
 
 PUBLISH_CMD=(gh release create "v$RELEASE" releases/Dictate.zip releases/appcast.xml --repo $REPO
-  --target "$(git rev-parse HEAD)" --title "Dictate $RELEASE" --generate-notes)
+  --target "$(git rev-parse HEAD)" --title "Dictate $RELEASE" --notes-file releases/Dictate.md)
 if [[ -z $PUBLISH ]]; then
   echo "Not published. To publish: make $REPO public, push this commit, then run"
   print -r -- "  ${(q-)PUBLISH_CMD[@]}"

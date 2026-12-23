@@ -1,8 +1,8 @@
 import AppKit
 import DictateCore
 
-/// Terminals: where Code style keeps commands as they were said.
-private let terminals: Set<String> = [
+/// Terminals: where Code style keeps commands as they were said, and ⌃U clears the line.
+let terminals: Set<String> = [
     "com.apple.Terminal", "com.googlecode.iterm2", "dev.warp.Warp-Stable", "com.mitchellh.ghostty",
     "net.kovidgoyal.kitty", "co.zeit.hyper", "com.github.wez.wezterm",
 ]

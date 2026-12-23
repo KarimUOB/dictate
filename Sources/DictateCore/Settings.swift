@@ -116,11 +116,10 @@ public struct Settings: Codable, Equatable, Sendable {
     public var pillPosition = PillPosition.auto
     public var launchAtLogin = false
     public var autoInstallUpdates = false
-    public var keepRecordingsForAB = false
     public var saveHistory = true // the last 100 dictations are kept in history.json
     public var showTips = true // tips in the pill (nudges)
     public var sendBySaying = false // a dictation ending in "send it" or "press enter" is sent with Enter
-    public var scratchBySaying = false // a dictation starting with "scratch that" replaces the one before it
+    public var scratchBySaying = false // a dictation starting with "scratch that" replaces what is before the cursor
     public var learnCorrections = true // a word fixed by hand right after a paste is offered to the dictionary
     public var nudgesShown: [String: [Date]] = [:] // per `Nudge` name: when it was shown (see `Nudges`)
     public var onboardingDone = false
@@ -211,7 +210,6 @@ public extension Settings {
         read(.pillPosition, &pillPosition)
         read(.launchAtLogin, &launchAtLogin)
         read(.autoInstallUpdates, &autoInstallUpdates)
-        read(.keepRecordingsForAB, &keepRecordingsForAB)
         read(.saveHistory, &saveHistory)
         read(.showTips, &showTips)
         read(.sendBySaying, &sendBySaying)
@@ -284,7 +282,7 @@ public extension Settings {
     }
 
     /// What this imported file would switch on that matters, in plain words, leaving out what `current` already has:
-    /// a script hook, an AI server that isn't this Mac, AI clean-up, kept recordings and auto-send. Empty: import without asking.
+    /// a script hook, an AI server that isn't this Mac, AI clean-up and auto-send. Empty: import without asking.
     func importWarnings(current: Settings) -> [String] {
         var out: [String] = []
         if let path = scriptHookPath, path != current.scriptHookPath { out.append("Runs the script \(path) on every dictation.") }
@@ -293,7 +291,6 @@ public extension Settings {
             out.append("Sends dictations to the AI server at \(host), which isn't this Mac.")
         }
         if cleanupEnabled && !current.cleanupEnabled { out.append("Turns on AI clean-up: what you say is sent to the AI it names.") }
-        if keepRecordingsForAB && !current.keepRecordingsForAB { out.append("Keeps a recording of every dictation on this Mac.") }
         let apps = appRules.filter { rule in rule.autoSend && !current.appRules.contains { $0.bundleID == rule.bundleID && $0.autoSend } }
             .map { $0.name.isEmpty ? $0.bundleID : $0.name }
         let urls = autoSendURLs.filter { !current.autoSendURLs.contains($0) }

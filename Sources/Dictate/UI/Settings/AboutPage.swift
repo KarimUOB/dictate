@@ -19,6 +19,9 @@ struct AboutPage: View {
         CardPage {
             CardSection("Dictate") {
                 CardRow(symbol: "info.circle", title: "Version") { Text(version).foregroundStyle(.secondary).textSelection(.enabled) }
+                CardRow(symbol: "sparkles", title: "What's new", detail: "What changed in this version.") {
+                    Button("Show") { NSWorkspace.shared.open(Updater.notesURL) }
+                }
                 CardRow(symbol: "checklist", title: "Setup") { Button("Show setup again") { app.openOnboarding() } }
                 CardRow(symbol: "doc.text.magnifyingglass", title: "Log",
                         detail: "Timings, errors and crashes, for reporting a problem. Never what you said or typed.") {

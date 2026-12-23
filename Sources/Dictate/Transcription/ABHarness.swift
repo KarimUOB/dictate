@@ -5,7 +5,7 @@ import Foundation
 // MARK: - A/B harness (hidden): `Dictate --ab <folder>`
 // Transcribes every .wav in the folder with each Parakeet model and Cohere (detecting the language), and
 // prints one line per file per model: file, model, time, then text. Writes to stdout only, never the log;
-// doesn't start the app. Recordings come from `keepRecordingsForAB` (recordings/); models download into
+// doesn't start the app. Recordings come from the `keepRecordings` default (`saveRecordingForAB`); models download into
 // models/ if missing.
 
 enum ABHarness {

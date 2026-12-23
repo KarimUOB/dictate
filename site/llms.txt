@@ -31,7 +31,7 @@ It is a small native Swift app of about 14 MB that lives in the menu bar. It is 
 - **Auto-send.** Presses Enter after pasting, in the apps and on the web addresses the user chooses. Useful for chat apps and AI assistants.
 - **Dictionary and snippets.** Teach it names and jargon, with aliases for what it mishears. Give long texts a short spoken trigger; a snippet can fill in {date}, {time} or {clipboard}.
 - **Send by saying it.** Optional: a dictation that ends with "send it" or "press enter" is pasted without those words and followed by Enter.
-- **Scratch that.** Optional: a dictation that starts with "scratch that" or "delete previous" replaces the one before it. Both spoken commands also work in Arabic.
+- **Scratch that.** Optional: a dictation that starts with "scratch that" or "delete everything" replaces the text before the cursor; "delete previous" replaces only the last dictation. Both spoken commands also work in Arabic.
 - **Language per app.** With Arabic added, an app can be set to always dictate in Arabic or always in English.
 - **Lock a held dictation.** Press Space while holding the shortcut to keep recording hands-free; press the shortcut again to finish.
 - **Learns from corrections.** Fix one misheard word by hand right after a paste and Dictate offers to add it to the dictionary. It reads the text around the cursor to see the change (never in a password field, nothing stored or sent); it can be switched off.

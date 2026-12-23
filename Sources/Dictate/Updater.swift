@@ -22,6 +22,26 @@ import Sparkle
         return (info?["SUFeedURL"] as? String)?.isEmpty == false && (info?["SUPublicEDKey"] as? String)?.isEmpty == false
     }
 
+    /// This version's release notes on GitHub (a build that isn't a release: all of them).
+    static var notesURL: URL {
+        let base = "https://github.com/KarimUOB/dictate/releases"
+        return URL(string: releaseVersion.map { "\(base)/tag/v\($0)" } ?? base)!
+    }
+
+    private static var releaseVersion: String? {
+        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        return !v.isEmpty && v.allSatisfy { $0.isNumber || $0 == "." } ? v : nil
+    }
+
+    /// The version, on the first launch after an update to a release. An update that installs by itself never shows
+    /// Sparkle's window with its notes, so the app says so. Up to 0.9.7 no version was remembered: that is an update too.
+    static func justUpdated(firstLaunch: Bool) -> String? {
+        guard let v = releaseVersion else { return nil }
+        let last = UserDefaults.standard.string(forKey: "lastVersion")
+        UserDefaults.standard.set(v, forKey: "lastVersion")
+        return last == v || firstLaunch ? nil : v
+    }
+
     static func start() { shared.start() }
     static func checkNow() { shared.checkNow() }
 
