@@ -64,7 +64,6 @@
   br.phone { display: none; }
   .hero .button { margin-top: 2rem; }
   .hero .needs { margin-top: 1rem; font-size: 0.8rem; }
-  .hero .needs + .needs { margin-top: 0.2rem; }
 
   /* The scene: a Mac desktop you can poke. The wallpaper is the app's three bars, enormous and out of focus. */
   .scene { position: relative; height: 36rem; margin: 4rem 0 5rem; font-family: var(--ui); }
@@ -148,12 +147,7 @@
   thead th.ours, td.ours { color: var(--bone); }
   thead th.ours { font: 1.25rem/1 var(--serif); }
   .fine { margin-top: 0.9rem; color: var(--ash); font-size: 0.78rem; }
-  .fine code { color: var(--bone); overflow-wrap: anywhere; }
   summary { cursor: pointer; }
-  /* First launch is a real sequence, so it is numbered */
-  .split ol { margin: 0.2rem 0 0; padding: 0 0 0 1.6rem; }
-  .split li { padding: 0 0 0.9rem 0.5rem; }
-  .split li::marker { color: var(--ash); }
 
   footer { margin-top: 5rem; padding: 2rem 0 3.5rem; border-top: 1px solid var(--line); color: var(--ash); font-size: 0.8rem; }
   footer .wrap { display: flex; flex-wrap: wrap; gap: 0.75rem 2rem; justify-content: space-between; }
@@ -209,10 +203,9 @@
 <main class="wrap">
   <section class="hero">
     <h1>Say it. <br class="phone">It&rsquo;s typed.</h1>
-    <p>Free dictation for the Mac. Press a key, speak, and your words are typed into whatever app you&rsquo;re in.</p>
+    <p>Free dictation for the Mac. Press a key, speak, and your words are typed into any app.</p>
     <a class="button" href="/install#start">Download for Mac</a>
-    <p class="needs">Needs macOS 26 on an Apple Silicon Mac. A 5 MB download.</p>
-    <p class="needs">macOS will warn you the first time you open it. <a href="/install">Here are the steps.</a></p>
+    <p class="needs">macOS 26, Apple Silicon. 5 MB.</p>
 
     <div class="scene" id="scene" data-state="idle">
       <div class="wall" aria-hidden="true"><div class="beam"></div><div class="beam"></div><div class="beam"></div><div class="beam"></div><div class="beam"></div></div>
@@ -240,7 +233,7 @@
         <button class="act main" id="play" type="button"><svg width="11" height="12" viewBox="0 0 11 12" aria-hidden="true"><path d="M1.6.3 10.300 5.200a.9.9 0 0 1 0 1.600L1.600 11.700A1 1 0 0 1 0 10.900V1.100A1 1 0 0 1 1.600.3Z"/></svg><span>Play an example</span></button>
       </div>
 
-      <p class="under" id="said">Play an example. Then double-click the icon in the menu bar.</p>
+      <p class="under" id="said">Try double-clicking the icon in the menu bar.</p>
 
       <div class="panel">
         <img id="panel" src="panel.png" width="720" height="1052" alt="Dictate's panel, Home tab: the shortcut is fn, the speech model is marked Ready, and there are switches for AI cleanup and muting audio while recording.">
@@ -273,7 +266,7 @@
   <section class="split" id="different">
     <div>
       <h2>You already pay for an AI. Dictate uses that one.</h2>
-      <p>AI clean-up takes out your ums and false starts, so &ldquo;Friday, no wait, Thursday&rdquo; is typed as Thursday. Other dictation apps charge for their AI. Dictate uses your Claude or ChatGPT account, your own API key, or a free model on your Mac. It&rsquo;s optional: leave it off and your words are typed as you said them.</p>
+      <p>AI clean-up takes out your ums and false starts, so &ldquo;Friday, no wait, Thursday&rdquo; is typed as Thursday. Other dictation apps charge for their AI; Dictate uses your Claude or ChatGPT account, your own API key, or a free model on your Mac. It&rsquo;s optional.</p>
     </div>
     <div>
       <div class="scroll">
@@ -292,25 +285,13 @@
       <p class="fine">Prices checked in December 2026. Both also run on Windows, Linux and phones; Dictate needs an Apple Silicon Mac.</p>
     </div>
   </section>
-
-  <section class="split" id="install">
-    <div>
-      <h2>First launch</h2>
-      <p>macOS warns you once.</p>
-    </div>
-    <ol>
-      <li><a href="/install#start">Download Dictate</a> and open it from your Downloads folder. macOS says it can&rsquo;t check the app: click Done.</li>
-      <li>In System Settings, open Privacy &amp; Security, scroll down to Security and click Open Anyway. macOS asks if you are sure: click Open Anyway again, then type your password or use Touch ID. Only this once.
-        <details class="fine"><summary>No Open Anyway button?</summary>Remove the download flag in Terminal, then open Dictate again: <code>xattr -dr com.apple.quarantine ~/Downloads/Dictate.app</code></details></li>
-      <li>Dictate asks to move to your Applications folder: click Move to Applications. Then follow the checklist: the microphone, two permissions and your language. The speech model is a one-time download, about 450 MB for English.</li>
-    </ol>
-  </section>
 </main>
 
 <footer>
   <div class="wrap">
     <p>Made by <a href="https://karimarafa.dev">Karim Arafa</a>. This page loads nothing from other sites.</p>
     <nav aria-label="More">
+      <a href="/install">First launch</a>
       <a href="https://github.com/KarimUOB/dictate">GitHub</a>
       <a href="https://github.com/KarimUOB/dictate/issues">Report a problem</a>
       <a href="llms.txt">For AI assistants</a>
@@ -373,7 +354,7 @@
     if (scene.dataset.state === "listening") skip = true; // a second press finishes, as in the app
     else if (scene.dataset.state !== "cleaning") example();
   });
-  said.textContent = "Play an example. Then " + (touch ? "tap the icon in the menu bar twice." : "double-click the icon in the menu bar.");
+  said.textContent = touch ? "Try tapping the icon in the menu bar twice." : "Try double-clicking the icon in the menu bar.";
 
   // A phone can't install a Mac app: its download links send the page on (AirDrop, Messages) instead.
   // (The download links go to /install#start: that page starts the download and shows the first-launch steps.)
