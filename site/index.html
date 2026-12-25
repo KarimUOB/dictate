@@ -211,7 +211,7 @@
     <h1>Say it. <br class="phone">It&rsquo;s typed.</h1>
     <p>Free dictation for the Mac. Press a key, speak, and your words are typed into whatever app you&rsquo;re in.</p>
     <a class="button" href="/install#start">Download for Mac</a>
-    <p class="needs">Needs macOS 26 on an Apple Silicon Mac. 14 MB.</p>
+    <p class="needs">Needs macOS 26 on an Apple Silicon Mac. A 5 MB download.</p>
     <p class="needs">macOS will warn you the first time you open it. <a href="/install">Here are the steps.</a></p>
 
     <div class="scene" id="scene" data-state="idle">
@@ -299,10 +299,10 @@
       <p>macOS warns you once.</p>
     </div>
     <ol>
-      <li><a href="/install#start">Download Dictate</a>, drag it into Applications and open it. macOS says it can&rsquo;t check the app: click Done.</li>
+      <li><a href="/install#start">Download Dictate</a> and open it from your Downloads folder. macOS says it can&rsquo;t check the app: click Done.</li>
       <li>In System Settings, open Privacy &amp; Security, scroll down to Security and click Open Anyway. macOS asks if you are sure: click Open Anyway again, then type your password or use Touch ID. Only this once.
-        <details class="fine"><summary>No Open Anyway button?</summary>Remove the download flag in Terminal, then open Dictate again: <code>xattr -dr com.apple.quarantine /Applications/Dictate.app</code></details></li>
-      <li>Follow the checklist: the microphone, two permissions and your language. The speech model is a one-time download, about 450 MB for English.</li>
+        <details class="fine"><summary>No Open Anyway button?</summary>Remove the download flag in Terminal, then open Dictate again: <code>xattr -dr com.apple.quarantine ~/Downloads/Dictate.app</code></details></li>
+      <li>Dictate asks to move to your Applications folder: click Move to Applications. Then follow the checklist: the microphone, two permissions and your language. The speech model is a one-time download, about 450 MB for English.</li>
     </ol>
   </section>
 </main>

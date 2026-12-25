@@ -32,4 +32,34 @@ public enum InstallLocation {
         bundlePath.contains("/AppTranslocation/")
             || ["Downloads", "Desktop"].contains { bundlePath.hasPrefix("\(home)/\($0)/") }
     }
+
+    /// Where Dictate moves itself. A standard (non-admin) user can't write to /Applications.
+    public static func destination(home: String, systemWritable: Bool) -> String {
+        systemWritable ? "/Applications/Dictate.app" : "\(home)/Applications/Dictate.app"
+    }
+
+    /// Whether our copy should replace what's at the destination: not when that one is the same or newer.
+    /// `existingBuild` is nil when nothing is there (or it can't be read).
+    public static func shouldInstall(ourBuild: String?, existingBuild: String?) -> Bool {
+        guard let existingBuild, let old = Int(existingBuild), let new = ourBuild.flatMap({ Int($0) }) else { return true }
+        return new > old
+    }
+
+    /// Copies the app to `destination` without its quarantine mark. It is copied beside it first, so a
+    /// failed copy never damages an app already there.
+    public static func install(from source: URL, to destination: URL) throws {
+        let files = FileManager.default, folder = destination.deletingLastPathComponent()
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        let copy = folder.appendingPathComponent(".Dictate-moving-\(UUID().uuidString).app")
+        defer { try? files.removeItem(at: copy) } // nothing is left there once the move succeeded
+        try files.copyItem(at: source, to: copy)
+        // Failures are ignored: most files don't have the mark.
+        removexattr(copy.path, "com.apple.quarantine", XATTR_NOFOLLOW)
+        for case let item as String in files.enumerator(atPath: copy.path) ?? .init() {
+            removexattr("\(copy.path)/\(item)", "com.apple.quarantine", XATTR_NOFOLLOW)
+        }
+        // Not `fileExists`, which follows links and would miss a dangling one in the way.
+        if (try? files.attributesOfItem(atPath: destination.path)) != nil { try files.removeItem(at: destination) }
+        try files.moveItem(at: copy, to: destination)
+    }
 }

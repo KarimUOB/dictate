@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Opening Dictate for the first time</title>
-<meta name="description" content="macOS warns you the first time you open Dictate. Three steps, with pictures, to get past the warning once.">
+<meta name="description" content="macOS warns you the first time you open Dictate. Four steps, with pictures, to get past the warning once.">
 <link rel="canonical" href="https://dictate.karimarafa.dev/install">
 <link rel="icon" href="favicon.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -60,7 +60,7 @@
   .lead p + p { margin-top: 0.6rem; }
   .lead strong { color: var(--bone); font-weight: 400; }
 
-  /* Three steps: what to do on the left, what the Mac shows on the right */
+  /* The steps: what to do on the left, what the Mac shows on the right */
   .steps { list-style: none; margin: 3.5rem 0 0; padding: 0; counter-reset: step; }
   .steps > li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 3rem; align-items: center; padding: 2.5rem 0; border-top: 1px solid var(--line); counter-increment: step; }
   .steps h2 { font-size: 2.3rem; line-height: 1.1; letter-spacing: -0.015em; text-wrap: balance; }
@@ -122,7 +122,7 @@
     <li>
       <div>
         <h2>Open it, then click Done</h2>
-        <p>Open Dictate.zip in your Downloads folder, drag Dictate into Applications and open it. macOS says it could not verify the app. <strong>Click Done, not Move to Trash.</strong></p>
+        <p>In your Downloads folder, double-click Dictate. If you see Dictate.zip instead, double-click that first. macOS says it could not verify the app. <strong>Click Done, not Move to Trash.</strong></p>
       </div>
       <div class="shot" role="img" aria-label="The macOS warning: &ldquo;Dictate&rdquo; Not Opened. Apple could not verify &ldquo;Dictate&rdquo; is free of malware that may harm your Mac or compromise your privacy. Two buttons: Move to Trash, and Done. Done is the one to click.">
         <div class="alert">
@@ -169,11 +169,26 @@
         </div>
       </div>
     </li>
+    <li>
+      <div>
+        <h2>Let Dictate move itself</h2>
+        <p>Dictate asks to move to your Applications folder, where it can update itself. <strong>Click Move to Applications.</strong> It reopens from there. If you had already put it in Applications, it doesn&rsquo;t ask.</p>
+      </div>
+      <div class="shot" role="img" aria-label="Dictate&rsquo;s own question: Move Dictate to your Applications folder? Dictate can only update itself and start at login from there. It moves itself and reopens. Two buttons: Move to Applications, and Not Now. Move to Applications is the one to click.">
+        <div class="alert">
+          <img src="icon-128.png" alt="" width="56" height="56">
+          <b>Move Dictate to your Applications folder?</b>
+          <span>Dictate can only update itself and start at login from there. It moves itself and reopens.</span>
+          <div class="key blue here">Move to Applications</div>
+          <div class="key">Not Now</div>
+        </div>
+      </div>
+    </li>
   </ol>
 
   <section class="after">
     <p>Then Dictate shows a short checklist: the microphone, two permissions and your language. The speech model is a one-time download, about 450 MB for English.</p>
-    <details class="fine"><summary>No Open Anyway button?</summary>Remove the download flag in Terminal, then open Dictate again: <code>xattr -dr com.apple.quarantine /Applications/Dictate.app</code></details>
+    <details class="fine"><summary>No Open Anyway button?</summary>Remove the download flag in Terminal, then open Dictate again: <code>xattr -dr com.apple.quarantine ~/Downloads/Dictate.app</code></details>
   </section>
 </main>
 

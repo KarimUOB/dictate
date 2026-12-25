@@ -67,16 +67,17 @@ Everything else stays on your Mac:
 
 ## Install
 
-1. Download [Dictate.zip](https://github.com/KarimUOB/dictate/releases/latest/download/Dictate.zip) from the [latest release](https://github.com/KarimUOB/dictate/releases/latest), open it, and drag **Dictate** into **Applications**.
-2. Open Dictate. macOS says it can't check the app for malicious software. That is expected: Dictate isn't notarised by Apple, which needs a paid developer account. The code is all here to read, and you can build it yourself (below). Click **Done**.
+1. Download [Dictate.zip](https://github.com/KarimUOB/dictate/releases/latest/download/Dictate.zip) from the [latest release](https://github.com/KarimUOB/dictate/releases/latest) and open it (Safari may have opened it for you: then you see **Dictate** in Downloads, not the zip).
+2. Double-click **Dictate**. macOS says it can't check the app for malicious software. That is expected: Dictate isn't notarised by Apple, which needs a paid developer account. The code is all here to read, and you can build it yourself (below). Click **Done**.
 3. Open **System Settings → Privacy & Security**, scroll down to **Security**, and click **Open Anyway** next to "Dictate was blocked". macOS asks if you are sure: click **Open Anyway** again (the middle button). Then confirm with your password or Touch ID.
+4. Dictate asks to move to your Applications folder: click **Move to Applications**. It reopens from there, where it can update itself and start at login. If you had already dragged it into Applications, it doesn't ask.
 
 You only do this once. Updates are signed with the same certificate, so macOS keeps trusting Dictate and keeps its permissions.
 
 If **Open Anyway** doesn't appear, remove the download flag in Terminal instead, then open Dictate again:
 
 ```sh
-xattr -dr com.apple.quarantine /Applications/Dictate.app
+xattr -dr com.apple.quarantine ~/Downloads/Dictate.app
 ```
 
 ## First launch and permissions

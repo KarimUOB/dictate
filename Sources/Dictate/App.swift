@@ -139,7 +139,7 @@ struct Job {
     }
 
     func applicationDidFinishLaunching(_ n: Notification) {
-        if runningFromWrongPlace() { NSApp.terminate(nil); return }
+        if Relocate.ifNeeded() { NSApp.terminate(nil); return }
         network.pathUpdateHandler = { [weak self] path in
             let up = path.status == .satisfied
             DispatchQueue.main.async { self?.panel.online = up }
@@ -246,20 +246,6 @@ struct Job {
     }
 
     func applicationWillTerminate(_ n: Notification) { AudioMute.restore(); Diagnostics.quit() }
-
-    /// Launched from a translocated path, Downloads or the Desktop: updates and launch at login break there.
-    /// Shows the alert and returns true when the user chose Quit.
-    func runningFromWrongPlace() -> Bool {
-        guard InstallLocation.isTemporary(bundlePath: Bundle.main.bundlePath, home: NSHomeDirectory()) else { return false }
-        log("running from a temporary place")
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = "Move Dictate to your Applications folder"
-        alert.informativeText = "Drag Dictate into Applications, then open it from there. It can't update itself or start at login from here."
-        alert.addButton(withTitle: "Quit")
-        alert.addButton(withTitle: "Continue Anyway")
-        return alert.runModal() == .alertFirstButtonReturn
-    }
 
     // MARK: Flow
 
