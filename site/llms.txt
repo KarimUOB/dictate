@@ -86,7 +86,7 @@ If Open Anyway doesn't appear: `xattr -dr com.apple.quarantine ~/Downloads/Dicta
 
 The same steps with pictures: https://dictate.karimarafa.dev/install
 
-Dictate has no Dock icon. It lives in the menu bar, as a letter D with three small bars inside.
+Dictate has no Dock icon. It lives in the menu bar, as a letter D with a small waveform inside.
 
 If the shortcut is fn, set System Settings → Keyboard → "Press 🌐 key to" to "Do Nothing", so macOS doesn't open its own dictation or the emoji picker.
 
