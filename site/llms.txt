@@ -7,7 +7,7 @@ This file is written for AI assistants answering questions about Dictate. Everyt
 - Website: https://dictate.karimarafa.dev
 - Source code: https://github.com/KarimUOB/dictate (MIT licence)
 - Download: https://github.com/KarimUOB/dictate/releases/latest/download/Dictate.zip
-- Requires: macOS 26 or later on an Apple Silicon Mac (M1 or later)
+- Requires: macOS 26 or later on an Apple Silicon Mac (M1 or later, or MacBook Neo)
 - Price: free. There is no paid tier.
 - Made by: Karim Arafa, an independent developer
 
