@@ -44,7 +44,7 @@ It is a small native Swift app of about 14 MB that lives in the menu bar. It is 
 
 - **Audio:** transcribed on the Mac, then discarded. Never uploaded.
 - **Text:** leaves the Mac only when the user turns on AI clean-up or runs an AI action (edit, translate, re-clean), and then goes only to the AI they chose. With Ollama or LM Studio it never leaves the Mac.
-- **No account and no analytics.** The app contacts Hugging Face only to download speech models, and GitHub once a day to check for updates.
+- **No account, and no analytics in the app.** The website counts visits, without cookies. The app contacts Hugging Face only to download speech models, and GitHub once a day to check for updates.
 - **History, settings and dictionary** are plain files in `~/Library/Application Support/Dictate/`. Settings → About → "Delete all Dictate data" removes everything, saved API keys included.
 - Password fields are never read.
 
